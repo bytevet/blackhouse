@@ -172,6 +172,19 @@ describe("edit and delete", () => {
   });
 });
 
+describe("cancelling a queued run", () => {
+  it("only cancels a run that is still queued, and only for whoever may", () => {
+    const src = read("server/api/channels.ts");
+    const route = src.slice(src.indexOf('.post("/:key/runs/:runId/cancel"'));
+    const body = route.slice(0, 2500);
+    // Conditional update: a run the drainer just released is not "cancelled"
+    // while it is already typing into the terminal.
+    expect(body).toMatch(/eq\(schema\.runs\.status, "queued"\)\)\)/);
+    expect(body).toContain("409");
+    expect(body).toMatch(/run\.requesterUserId !== user\.id && !canManage\(access, user\)/);
+  });
+});
+
 describe("search", () => {
   it("ignores empty and one-character queries and bounds long ones", () => {
     expect(normaliseQuery(undefined)).toBeNull();

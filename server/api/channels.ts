@@ -825,6 +825,49 @@ const app = new Hono<AuthEnv>()
   })
 
   /**
+   * Take back a queued run — the "cancel" on the queued chip. Only a run that
+   * has not reached the agent yet: once injected it is in the terminal, and
+   * the honest way to stop it is the terminal. The person who asked, the
+   * channel's owner, or an admin.
+   */
+  .post("/:key/runs/:runId/cancel", authMiddleware, async (c) => {
+    const channel = await channelBySlugOrId(c.req.param("key")!);
+    if (!channel) return c.json({ error: "Channel not found" }, 404);
+    const user = c.get("session").user;
+    const access = await channelAccess(channel, user);
+    if (!access.canRead) return notFound(c);
+
+    const runId = c.req.param("runId")!;
+    if (!/^[0-9a-f-]{36}$/i.test(runId)) return c.json({ error: "Run not found" }, 404);
+    const [run] = await db
+      .select()
+      .from(schema.runs)
+      .where(and(eq(schema.runs.id, runId), eq(schema.runs.channelId, channel.id)))
+      .limit(1);
+    if (!run) return c.json({ error: "Run not found" }, 404);
+    if (run.requesterUserId !== user.id && !canManage(access, user)) {
+      return c.json({ error: "Only whoever asked, the channel owner or an admin can cancel" }, 403);
+    }
+
+    // Conditional on still being queued, so a run the drainer released a
+    // moment ago is not marked cancelled while it is already typing.
+    const [cancelled] = await db
+      .update(schema.runs)
+      .set({ status: "cancelled", finishedAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(schema.runs.id, run.id), eq(schema.runs.status, "queued")))
+      .returning({ id: schema.runs.id });
+    if (!cancelled) return c.json({ error: "This run has already been delivered" }, 409);
+
+    streamBus.emitAll([`channel:${channel.id}`, `agent:${run.agentId}`], {
+      type: "run.updated",
+      agentId: run.agentId,
+      runId: run.id,
+      status: "cancelled",
+    });
+    return c.json({ ok: true });
+  })
+
+  /**
    * Edit your own message.
    *
    * Agents that already received it keep the original — it was typed into
