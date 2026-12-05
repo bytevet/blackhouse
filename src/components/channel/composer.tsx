@@ -1,5 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Button, SegmentedControl } from "@notyet.im/ui";
+import { Button } from "@/components/ui/button";
+import { toneClasses } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
 import { applyMention, findMentionQuery } from "./mentions";
 import { MentionAutocomplete } from "./mention-autocomplete";
 import type { AgentView, DeliveryMode } from "./types";
@@ -12,9 +14,9 @@ const MODE_ITEMS = [
 /**
  * The composer: text, delivery mode, and the consequence of that mode.
  *
- * The hint next to the `SegmentedControl` is the load-bearing part. Interrupt
+ * The hint next to the mode toggle is the load-bearing part. Interrupt
  * does something violent — it sends ESC to a live TUI mid-task and pastes over
- * whatever the agent was doing — and a segmented control alone makes that look
+ * whatever the agent was doing — and a two-way toggle alone makes that look
  * like a preference. So the hint **restyles to the danger tone** the moment
  * Interrupt is selected, and states the consequence in words. It has to be
  * legible without hovering anything: nobody hovers before hitting Enter.
@@ -111,15 +113,8 @@ export function Composer({
   const interrupt = mode === "interrupt";
 
   return (
-    <div
-      style={{
-        flex: "none",
-        padding: "12px clamp(10px, 3vw, 26px) 18px",
-        borderTop: "1px solid var(--ny-border)",
-        background: "var(--ny-bg)",
-      }}
-    >
-      <div style={{ maxWidth: 820, margin: "0 auto", position: "relative" }}>
+    <div className="shrink-0 border-t bg-background px-3 pt-3 pb-4 sm:px-6">
+      <div className="relative mx-auto max-w-[820px]">
         {open && (
           <MentionAutocomplete
             id={listboxId}
@@ -131,17 +126,9 @@ export function Composer({
           />
         )}
 
-        <div
-          style={{
-            border: "1px solid var(--ny-border-strong)",
-            borderRadius: 14,
-            background: "var(--ny-surface)",
-            overflow: "hidden",
-          }}
-        >
+        <div className="overflow-hidden rounded-2xl border border-input bg-card focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30">
           <textarea
             ref={textareaRef}
-            className="bh-scroll"
             value={value}
             rows={1}
             placeholder={`Message #${channelSlug} — type @ to mention an agent`}
@@ -161,96 +148,98 @@ export function Composer({
             onKeyUp={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
             onClick={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
             onKeyDown={handleKeyDown}
-            style={{
-              width: "100%",
-              display: "block",
-              border: "none",
-              background: "transparent",
-              color: "var(--ny-text)",
-              fontFamily: "var(--ny-font-sans)",
-              fontSize: 14,
-              lineHeight: 1.5,
-              padding: "12px 14px 4px",
-              resize: "none",
-              outline: "none",
-              minHeight: 44,
-              maxHeight: 160,
-            }}
+            className="block max-h-40 min-h-11 w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-sm leading-normal text-foreground outline-none placeholder:text-muted-foreground"
           />
 
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              padding: "8px 12px 10px",
-              flexWrap: "wrap",
-            }}
-          >
-            <SegmentedControl
-              items={MODE_ITEMS}
-              value={mode}
-              onChange={onModeChange}
-              variant="mono"
-              label="Delivery mode"
-            />
+          <div className="flex flex-wrap items-center gap-2.5 px-3 pt-2 pb-2.5">
+            <ModeToggle value={mode} onChange={onModeChange} />
 
             <span
               // The consequence, not the setting. Danger tone when it bites.
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                fontSize: 11.5,
-                fontFamily: "var(--ny-font-mono)",
-                color: interrupt ? "var(--ny-danger-text)" : "var(--ny-text-subtle)",
-                transition: "color 120ms ease",
-              }}
+              className={cn(
+                "inline-flex items-center gap-1.5 text-xs transition-colors",
+                interrupt ? toneClasses.danger.text : "text-muted-foreground",
+              )}
             >
               <span
                 aria-hidden
-                style={{
-                  width: 6,
-                  height: 6,
-                  flex: "none",
-                  borderRadius: "50%",
-                  background: interrupt ? "var(--ny-danger)" : "var(--ny-text-subtle)",
-                }}
+                className={cn(
+                  "size-1.5 shrink-0 rounded-full",
+                  interrupt ? toneClasses.danger.dot : toneClasses.neutral.dot,
+                )}
               />
               {interrupt
                 ? "Stops the agent mid-task and runs this now"
                 : "Delivers when the agent is idle"}
             </span>
 
-            <div
-              style={{
-                marginLeft: "auto",
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-              }}
-            >
-              <span
-                style={{
-                  fontSize: 11,
-                  color: "var(--ny-text-subtle)",
-                  fontFamily: "var(--ny-font-mono)",
-                }}
-              >
-                ⏎ to send
-              </span>
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={!value.trim()}
-                onClick={() => value.trim() && onSend()}
-              >
+            <div className="ml-auto flex items-center gap-2">
+              <span className="hidden text-xs text-muted-foreground sm:inline">⏎ to send</span>
+              <Button size="sm" disabled={!value.trim()} onClick={() => value.trim() && onSend()}>
                 Send
               </Button>
             </div>
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Queue / Interrupt as a real radio group: one choice, arrow keys move it, and
+ * assistive tech hears "radio, checked" rather than two unrelated buttons.
+ */
+function ModeToggle({
+  value,
+  onChange,
+}: {
+  value: DeliveryMode;
+  onChange: (mode: DeliveryMode) => void;
+}) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const onKeyDown = (event: React.KeyboardEvent, index: number) => {
+    const step =
+      event.key === "ArrowRight" || event.key === "ArrowDown"
+        ? 1
+        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+          ? -1
+          : 0;
+    if (!step) return;
+    event.preventDefault();
+    const next = (index + step + MODE_ITEMS.length) % MODE_ITEMS.length;
+    onChange(MODE_ITEMS[next].value);
+    refs.current[next]?.focus();
+  };
+
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Delivery mode"
+      className="inline-flex items-center gap-0.5 rounded-full bg-muted p-0.5"
+    >
+      {MODE_ITEMS.map((item, index) => {
+        const checked = item.value === value;
+        return (
+          <Button
+            key={item.value}
+            ref={(node) => {
+              refs.current[index] = node;
+            }}
+            type="button"
+            role="radio"
+            aria-checked={checked}
+            tabIndex={checked ? 0 : -1}
+            size="xs"
+            variant={checked ? "outline" : "ghost"}
+            onClick={() => onChange(item.value)}
+            onKeyDown={(event) => onKeyDown(event, index)}
+          >
+            {item.label}
+          </Button>
+        );
+      })}
     </div>
   );
 }

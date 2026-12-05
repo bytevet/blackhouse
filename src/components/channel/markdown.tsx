@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
 import { CodeBlock } from "./code-block";
 
 /**
@@ -75,7 +76,7 @@ function inline(text: string): ReactNode[] {
     }
     if (part.startsWith("**") && part.endsWith("**") && part.length > 3) {
       return (
-        <strong key={i} style={{ fontWeight: 700 }}>
+        <strong key={i} className="font-bold">
           {part.slice(2, -2)}
         </strong>
       );
@@ -85,31 +86,18 @@ function inline(text: string): ReactNode[] {
 }
 
 export function InlineCode({ children }: { children: ReactNode }) {
-  return (
-    <code
-      style={{
-        fontFamily: "var(--ny-font-mono)",
-        fontSize: 12.5,
-        background: "var(--ny-surface-sunken)",
-        border: "1px solid var(--ny-border)",
-        borderRadius: 4,
-        padding: "1px 5px",
-      }}
-    >
-      {children}
-    </code>
-  );
+  return <code className="rounded-sm border bg-muted/50 px-1 py-px text-[0.9em]">{children}</code>;
 }
 
 export function Markdown({ source }: { source: string }) {
   const blocks = parseBlocks(source);
   return (
-    <div style={{ lineHeight: 1.6, color: "var(--ny-text)" }}>
+    <div className="leading-relaxed text-foreground">
       {blocks.map((block, i) => {
         const last = i === blocks.length - 1;
         if (block.type === "code") {
           return (
-            <div key={i} style={{ margin: last ? "0" : "0 0 10px" }}>
+            <div key={i} className={last ? undefined : "mb-2.5"}>
               <CodeBlock code={block.code} lang={block.lang} />
             </div>
           );
@@ -119,7 +107,11 @@ export function Markdown({ source }: { source: string }) {
           return (
             <List
               key={i}
-              style={{ margin: last ? 0 : "0 0 12px", paddingLeft: 20, lineHeight: 1.75 }}
+              className={cn(
+                "pl-5 leading-7",
+                block.ordered ? "list-decimal" : "list-disc",
+                !last && "mb-3",
+              )}
             >
               {block.items.map((item, j) => (
                 <li key={j}>{inline(item)}</li>
@@ -128,7 +120,7 @@ export function Markdown({ source }: { source: string }) {
           );
         }
         return (
-          <p key={i} style={{ margin: last ? 0 : "0 0 10px" }}>
+          <p key={i} className={last ? undefined : "mb-2.5"}>
             {inline(block.text)}
           </p>
         );

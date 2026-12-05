@@ -1,6 +1,30 @@
 import { useState } from "react";
-import { Bell, Ellipsis, LogOut, Menu, SquarePen, TriangleAlert, Users, Zap } from "lucide-react";
-import { Button, Dialog, Popover, Switch, VisuallyHidden } from "@notyet.im/ui";
+import { HugeiconsIcon } from "@hugeicons/react";
+import {
+  Alert02Icon,
+  FlashIcon,
+  Logout01Icon,
+  Menu01Icon,
+  MoreHorizontalIcon,
+  Notification01Icon,
+  PencilEdit02Icon,
+  UserGroupIcon,
+} from "@hugeicons/core-free-icons";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
+import { toneClasses } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
 import type { ChannelView } from "./types";
 
 /**
@@ -39,60 +63,30 @@ export function ChannelHeader({
   const [confirmLeave, setConfirmLeave] = useState(false);
 
   return (
-    <header
-      style={{
-        flex: "none",
-        // Two rows deep — title, then topic/repo — so this is taller than the
-        // one-line breadcrumb bars and takes its own token. It is shared with
-        // the sidebar's workspace block next to it, so the rule across the top
-        // of the screen is continuous even when a channel has no topic.
-        height: "var(--bh-topstrip-h)",
-        display: "flex",
-        alignItems: "center",
-        gap: 12,
-        padding: "0 clamp(12px, 2vw, 20px)",
-        borderBottom: "1px solid var(--ny-border)",
-      }}
-    >
+    // Two rows deep — title, then topic/repo — so this is taller than the
+    // one-line breadcrumb bars and takes its own token. It is shared with the
+    // sidebar's workspace block next to it, so the rule across the top of the
+    // screen is continuous even when a channel has no topic.
+    <header className="flex h-(--bh-topstrip-h) shrink-0 items-center gap-3 border-b px-3 md:px-5">
       {onOpenSidebar && (
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          size="icon-sm"
           onClick={onOpenSidebar}
           aria-label="Open channels"
-          className="bh-reset bh-hover bh-focusable"
-          style={{
-            width: 30,
-            height: 30,
-            flex: "none",
-            borderRadius: 8,
-            display: "grid",
-            placeItems: "center",
-            border: "1px solid var(--ny-border)",
-            color: "var(--ny-text-subtle)",
-            cursor: "pointer",
-          }}
+          className="text-muted-foreground"
         >
-          <Menu size={16} strokeWidth={2} />
-        </button>
+          <HugeiconsIcon icon={Menu01Icon} />
+        </Button>
       )}
 
-      <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span
-            aria-hidden
-            style={{
-              fontFamily: "var(--ny-font-mono)",
-              color: "var(--ny-text-subtle)",
-              fontSize: 17,
-            }}
-          >
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span aria-hidden className="text-base text-muted-foreground">
             #
           </span>
-          <h1 style={{ margin: 0, fontWeight: 700, fontSize: 16 }}>{channel.slug}</h1>
-          <span
-            aria-hidden
-            style={{ width: 1, height: 14, background: "var(--ny-border-strong)" }}
-          />
+          <h1 className="text-base font-bold">{channel.slug}</h1>
+          <Separator orientation="vertical" className="h-3.5" />
           {/* The count is the way in to managing the roster, which is what the
               design makes it. The dashed underline is the affordance — it reads
               as editable rather than as a statistic. */}
@@ -100,37 +94,21 @@ export function ChannelHeader({
             type="button"
             onClick={onManageMembers}
             title="Manage members"
-            className="bh-reset bh-focusable"
-            style={{
-              fontSize: 12.5,
-              color: "var(--ny-text-subtle)",
-              cursor: "pointer",
-              borderBottom: "1px dashed var(--ny-border-strong)",
-              padding: 0,
-            }}
+            className="cursor-pointer rounded-sm text-xs text-muted-foreground underline decoration-dashed underline-offset-4 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             {channel.humanCount} humans · {channel.agentCount} agents
           </button>
         </div>
-        <div
-          style={{
-            fontSize: 12,
-            color: "var(--ny-text-subtle)",
-            marginTop: 2,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
+        <div className="mt-0.5 truncate text-xs text-muted-foreground">
           {channel.topic ?? "No topic set"}
           {channel.gitRepoUrl && (
             <>
               {" · "}
-              <span style={{ fontFamily: "var(--ny-font-mono)" }}>{channel.gitRepoUrl}</span>
+              <span>{channel.gitRepoUrl}</span>
               {channel.gitBranch && (
                 <>
                   {" @ "}
-                  <span style={{ fontFamily: "var(--ny-font-mono)" }}>{channel.gitBranch}</span>
+                  <span>{channel.gitBranch}</span>
                 </>
               )}
             </>
@@ -139,64 +117,38 @@ export function ChannelHeader({
       </div>
 
       {!live && (
-        <span
+        <Badge
+          variant="outline"
           role="status"
           title="Live updates are interrupted — reconnecting"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            flex: "none",
-            padding: "5px 10px",
-            borderRadius: 8,
-            border: "1px solid var(--ny-warning-border)",
-            background: "var(--ny-warning-subtle)",
-            fontFamily: "var(--ny-font-mono)",
-            fontSize: 11,
-            color: "var(--ny-warning-text)",
-          }}
+          className={toneClasses.warning.soft}
         >
           <span
             aria-hidden
-            style={{
-              width: 6,
-              height: 6,
-              borderRadius: "50%",
-              background: "var(--ny-warning)",
-              animation: "bhPulse 1.6s ease-in-out infinite",
-            }}
+            className={cn("size-1.5 animate-pulse rounded-full", toneClasses.warning.dot)}
           />
           reconnecting
-        </span>
+        </Badge>
       )}
 
       {channel.autoApproveDispatch && (
-        <span
+        <Badge
+          variant="outline"
           title="Agent→agent dispatch skips the human hold in this channel"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            flex: "none",
-            padding: "5px 10px",
-            borderRadius: 8,
-            border: "1px solid var(--ny-info-border)",
-            background: "var(--ny-info-subtle)",
-            fontFamily: "var(--ny-font-mono)",
-            fontSize: 11,
-            color: "var(--ny-info-text)",
-          }}
+          className={toneClasses.info.soft}
         >
-          <Zap size={12} strokeWidth={2} />
+          <HugeiconsIcon icon={FlashIcon} />
           auto-approve on
-        </span>
+        </Badge>
       )}
 
-      <Popover
-        open={menuOpen}
-        onOpenChange={setMenuOpen}
-        placement="bottom"
-        content={
+      <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+        <PopoverTrigger
+          render={<Button variant="outline" size="icon-sm" aria-label="Channel settings" />}
+        >
+          <HugeiconsIcon icon={MoreHorizontalIcon} />
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-[min(308px,78vw)] gap-0 overflow-hidden p-0">
           <ChannelMenu
             channel={channel}
             onManageMembers={() => {
@@ -219,27 +171,28 @@ export function ChannelHeader({
               setConfirmLeave(true);
             }}
           />
-        }
-      >
-        <Button iconOnly label="Channel settings" variant="secondary" size="sm">
-          <Ellipsis size={16} strokeWidth={2} />
-        </Button>
+        </PopoverContent>
       </Popover>
 
-      <Dialog
-        open={confirmYolo}
-        onClose={() => setConfirmYolo(false)}
-        title="Turn on auto-approve?"
-        description={`Agents in #${channel.slug} will dispatch each other with no human approval. The dispatch cards still get written to the transcript, so you keep the record — you lose the hold.`}
-        size="sm"
-        footer={
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <Button variant="ghost" size="md" onClick={() => setConfirmYolo(false)}>
+      <Dialog open={confirmYolo} onOpenChange={(open) => !open && setConfirmYolo(false)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Turn on auto-approve?</DialogTitle>
+            <DialogDescription>
+              Agents in #{channel.slug} will dispatch each other with no human approval. The
+              dispatch cards still get written to the transcript, so you keep the record — you lose
+              the hold.
+            </DialogDescription>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Budget caps and loop guards still apply. The flip is recorded in the channel.
+          </p>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setConfirmYolo(false)}>
               Cancel
             </Button>
             <Button
-              variant="danger"
-              size="md"
+              variant="destructive"
               onClick={() => {
                 setConfirmYolo(false);
                 setMenuOpen(false);
@@ -248,28 +201,24 @@ export function ChannelHeader({
             >
               Turn on auto-approve
             </Button>
-          </div>
-        }
-      >
-        <div style={{ fontSize: 13, color: "var(--ny-text-muted)", lineHeight: 1.55 }}>
-          Budget caps and loop guards still apply. The flip is recorded in the channel.
-        </div>
+          </DialogFooter>
+        </DialogContent>
       </Dialog>
 
-      <Dialog
-        open={confirmLeave}
-        onClose={() => setConfirmLeave(false)}
-        title={`Leave #${channel.slug}?`}
-        description="You will stop receiving mentions from this channel. Agents stay where they are."
-        size="sm"
-        footer={
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <Button variant="ghost" size="md" onClick={() => setConfirmLeave(false)}>
+      <Dialog open={confirmLeave} onOpenChange={(open) => !open && setConfirmLeave(false)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Leave #{channel.slug}?</DialogTitle>
+            <DialogDescription>
+              You will stop receiving mentions from this channel. Agents stay where they are.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setConfirmLeave(false)}>
               Cancel
             </Button>
             <Button
-              variant="danger"
-              size="md"
+              variant="destructive"
               onClick={() => {
                 setConfirmLeave(false);
                 onLeaveChannel?.();
@@ -277,9 +226,9 @@ export function ChannelHeader({
             >
               Leave channel
             </Button>
-          </div>
-        }
-      />
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </header>
   );
 }
@@ -301,118 +250,67 @@ function ChannelMenu({
   const on = channel.autoApproveDispatch;
 
   return (
-    <div style={{ width: "min(308px, 78vw)", margin: -12 }}>
-      <div
-        style={{
-          padding: "9px 13px 7px",
-          fontSize: 10.5,
-          fontFamily: "var(--ny-font-mono)",
-          textTransform: "uppercase",
-          letterSpacing: ".05em",
-          color: "var(--ny-text-subtle)",
-          borderBottom: "1px solid var(--ny-border)",
-        }}
-      >
+    <div>
+      <div className="border-b px-3.5 py-2 text-[10.5px] tracking-wide text-muted-foreground uppercase">
         #{channel.slug} · channel settings
       </div>
 
       {/* The safety surface. Warning-toned even when off, because what it does
           is remove a gate — the row has to read as a hazard, not a preference. */}
-      <div
-        style={{
-          padding: "12px 13px",
-          transition: "background 150ms ease",
-          background: on ? "var(--ny-warning-subtle)" : "transparent",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+      <div className={cn("px-3.5 py-3 transition-colors", on && toneClasses.warning.soft)}>
+        <div className="flex items-start gap-2.5">
           <span
-            style={{
-              flex: "none",
-              width: 26,
-              height: 26,
-              borderRadius: 7,
-              display: "grid",
-              placeItems: "center",
-              background: "var(--ny-warning-subtle)",
-              color: "var(--ny-warning-text)",
-              marginTop: 1,
-            }}
+            className={cn(
+              "mt-px grid size-7 shrink-0 place-items-center rounded-lg border",
+              toneClasses.warning.soft,
+            )}
           >
-            <Zap size={14} strokeWidth={2} />
+            <HugeiconsIcon icon={FlashIcon} className="size-3.5" />
           </span>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-              <span style={{ fontSize: 13, fontWeight: 600, color: "var(--ny-text)" }}>
-                Auto-approve dispatches
-              </span>
-              <span
-                style={{
-                  fontSize: 9,
-                  fontFamily: "var(--ny-font-mono)",
-                  textTransform: "uppercase",
-                  letterSpacing: ".05em",
-                  color: "var(--ny-warning-text)",
-                  border: "1px solid var(--ny-warning-border)",
-                  borderRadius: 4,
-                  padding: "0 4px",
-                }}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold text-foreground">Auto-approve dispatches</span>
+              <Badge
+                variant="outline"
+                className={cn("h-4 px-1 text-[9px] uppercase", toneClasses.warning.soft)}
               >
                 yolo
-              </span>
+              </Badge>
             </div>
-            <div
-              style={{
-                fontSize: 11.5,
-                lineHeight: 1.45,
-                color: "var(--ny-text-subtle)",
-                marginTop: 3,
-              }}
-            >
+            <p className="mt-1 text-xs leading-snug text-muted-foreground">
               Skip the approval hold — agents dispatch each other instantly in this channel.
               High-trust rooms only.
-            </div>
+            </p>
             {on && (
-              <div
-                style={{
-                  marginTop: 7,
-                  fontSize: 11,
-                  fontFamily: "var(--ny-font-mono)",
-                  color: "var(--ny-warning-text)",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 5,
-                }}
-              >
-                <TriangleAlert size={12} strokeWidth={2} />
+              <div className={cn("mt-2 flex items-center gap-1 text-xs", toneClasses.warning.text)}>
+                <HugeiconsIcon icon={Alert02Icon} className="size-3" />
                 on for everyone in #{channel.slug}
               </div>
             )}
           </div>
-          <div style={{ flex: "none", marginTop: 1 }}>
-            <Switch
-              size="sm"
-              checked={on}
-              onChange={onToggleAutoApprove}
-              // The visible title is to the left; this is the switch's own
-              // accessible name, which it renders inside the control.
-              label={<VisuallyHidden>Auto-approve dispatches</VisuallyHidden>}
-            />
-          </div>
+          <Switch
+            size="sm"
+            className="mt-1"
+            checked={on}
+            onCheckedChange={(checked) => onToggleAutoApprove(checked)}
+            // The visible title is to the left; this is the switch's own
+            // accessible name.
+            aria-label="Auto-approve dispatches"
+          />
         </div>
       </div>
 
-      <div style={{ height: 1, background: "var(--ny-border)" }} />
+      <Separator />
 
-      <div style={{ padding: 5 }}>
-        <MenuItem icon={<Users size={15} strokeWidth={2} />} onClick={onManageMembers}>
+      <div className="p-1">
+        <MenuItem icon={UserGroupIcon} onClick={onManageMembers}>
           Members
         </MenuItem>
-        <MenuItem icon={<SquarePen size={15} strokeWidth={2} />} onClick={onEditChannel}>
+        <MenuItem icon={PencilEdit02Icon} onClick={onEditChannel}>
           Edit channel &amp; repo
         </MenuItem>
-        <MenuItem icon={<Bell size={15} strokeWidth={2} />}>Notification preferences</MenuItem>
-        <MenuItem icon={<LogOut size={15} strokeWidth={2} />} danger onClick={onLeaveChannel}>
+        <MenuItem icon={Notification01Icon}>Notification preferences</MenuItem>
+        <MenuItem icon={Logout01Icon} danger onClick={onLeaveChannel}>
           Leave channel
         </MenuItem>
       </div>
@@ -426,30 +324,24 @@ function MenuItem({
   danger,
   onClick,
 }: {
-  icon: React.ReactNode;
+  icon: React.ComponentProps<typeof HugeiconsIcon>["icon"];
   children: React.ReactNode;
   danger?: boolean;
   onClick?: () => void;
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
       onClick={onClick}
-      className={`bh-reset bh-focusable ${danger ? "bh-hover-danger" : "bh-hover"}`}
-      style={{
-        width: "100%",
-        display: "flex",
-        alignItems: "center",
-        gap: 10,
-        padding: "8px 9px",
-        borderRadius: 8,
-        cursor: "pointer",
-        fontSize: 13,
-        color: danger ? "var(--ny-danger-text)" : "var(--ny-text-muted)",
-      }}
+      className={cn(
+        "w-full justify-start rounded-lg",
+        danger
+          ? "text-destructive hover:bg-destructive/10 hover:text-destructive"
+          : "text-muted-foreground",
+      )}
     >
-      {icon}
+      <HugeiconsIcon icon={icon} data-icon="inline-start" />
       {children}
-    </button>
+    </Button>
   );
 }

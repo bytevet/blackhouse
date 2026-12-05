@@ -19,7 +19,7 @@ Two ideas carry the product, and most of the non-obvious code exists to serve th
 - **Client**: React SPA + React Router v7
 - **Database**: PostgreSQL + Drizzle ORM
 - **Auth**: Better Auth (admin plugin, username plugin, GitHub OAuth)
-- **UI**: `@notyet.im/ui` ("NotYet UI") + `--ny-*` design tokens
+- **UI**: shadcn/ui on Base UI (`base-luma` preset, zinc) + Tailwind v4, Hugeicons, JetBrains Mono
 - **Sandbox**: pluggable driver over dockerode — `runc`, `runsc` (gVisor), Kata stub
 - **Terminal**: xterm.js + binary WebSocket protocol
 - **Build**: Vite (client) + tsx (server)
@@ -59,6 +59,7 @@ src/
 │   ├── workspace/      # Channel list, roster, and the shared stream (`useStreamTopic`)
 │   ├── channel/        # Transcript, the five message kinds, composer, mention autocomplete
 │   ├── agent/          # Split pane, header, panes
+│   ├── ui/             # shadcn-managed primitives — add with the CLI, do not hand-edit
 │   └── terminal.tsx, browser-viewer.tsx, ide-viewer.tsx, result-viewer.tsx
 ├── lib/agent-status.ts # THE status→tone mapping. Do not duplicate it.
 └── i18n/               # Typed keys — `t()` is checked against en.json
@@ -68,7 +69,7 @@ agent/                  # Injected into agent containers
 ├── sidecar/            # Tails the CLI's session log, POSTs events
 ├── egress-proxy/       # CONNECT proxy with per-agent allowlist
 └── skills/blackhouse/  # Scripts the agent calls to post, mention, submit artifacts
-design/                 # Hi-fi prototype the UI is built from (read-only reference)
+design/                 # Original hi-fi prototype (historical; the UI is now stock shadcn)
 docs/                   # Implementation plan
 ```
 
@@ -279,9 +280,19 @@ Server broadcasts to all peers (multi-tab). 256KB scrollback replayed on reconne
 - **Server**: Hono routes in `server/api/`. Use `authMiddleware` / `adminMiddleware`; container-called
   endpoints use the per-agent bearer token instead (`lib/agent-token-auth.ts`).
 - **Client**: pages in `src/pages/`, `@/` maps to `src/`. Server uses relative imports.
-- **UI**: `@notyet.im/ui` components with inline `style={{}}` over `--ny-*` tokens, matching
-  `design/`. No Tailwind classes in new components, no `cn()`/`clsx` — shadcn was removed deliberately.
-- **Theme**: `useAppTheme()` from `@/components/theme-provider`. Light and dark are both first-class.
+- **UI**: shadcn/ui (Base UI flavour) is the only component library. Compose `@/components/ui/*` and style
+  with Tailwind classes over the shadcn tokens (`bg-background`, `text-muted-foreground`, `border-border`…);
+  merge classes with `cn` from `@/lib/utils`. Keep custom classes to layout — prefer the stock component look
+  over bespoke styling, and no inline `style={{}}` except for genuinely runtime values (drag widths, computed
+  positions). Base UI composes with the `render` prop, not `asChild`. Icons are Hugeicons
+  (`<HugeiconsIcon icon={…Icon} />`).
+- **shadcn components**: add with `npx shadcn@latest add <name>` (preset is recorded in `components.json`);
+  never hand-edit `src/components/ui/*` — wrap instead. The CLI needs `ui.shadcn.com` reachable.
+- **Layout geometry**: `--bh-header-h`, `--bh-rail-w`, `--bh-topstrip-h` in `src/index.css` are the only app
+  CSS variables; use them as `h-(--bh-header-h)` etc. so bars and rails line up across screens
+  (`tests/unit/shell-geometry.test.ts`).
+- **Theme**: `useAppTheme()` from `@/components/theme-provider` toggles `.dark` on `<html>`; `<ThemeToggle />`
+  is the one switch. Light and dark are both first-class.
 - **i18n**: `t()` keys are type-checked against `src/i18n/locales/en.json`. A new key must be added
   there or the call fails to compile. Use `TranslationKey` for runtime-chosen keys.
 - Agents are **workspace-shared**, not owner-scoped: `agents.ownerId` is attribution only. Destructive

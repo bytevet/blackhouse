@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
 import { BrowserViewer } from "@/components/browser-viewer";
 import { IdeViewer } from "@/components/ide-viewer";
 import type { AgentBlueprint, AgentDetail, EffectiveEgress } from "./agent-data";
@@ -32,39 +33,15 @@ export interface SecondaryPaneProps {
   onNavigated?: () => void;
 }
 
-/** The dark, chrome-less frame the IDE and browser sit in. */
-function Frame({
-  compact,
-  dark,
-  children,
-}: {
-  compact: boolean;
-  dark: boolean;
-  children: ReactNode;
-}) {
+/** The chrome-less frame the IDE and browser sit in. */
+function Frame({ compact, children }: { compact: boolean; children: ReactNode }) {
   return (
-    <div
-      style={{
-        flex: 1,
-        minHeight: 0,
-        display: "flex",
-        flexDirection: "column",
-        padding: compact ? 0 : "16px 20px",
-      }}
-    >
+    <div className={cn("flex min-h-0 flex-1 flex-col", !compact && "px-5 py-4")}>
       <div
-        style={{
-          flex: 1,
-          minHeight: 0,
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-          background: dark ? "var(--ny-ink-0)" : "var(--ny-surface)",
-          border: compact
-            ? undefined
-            : `1px solid ${dark ? "var(--ny-ink-4)" : "var(--ny-border)"}`,
-          borderRadius: compact ? 0 : 12,
-        }}
+        className={cn(
+          "flex min-h-0 flex-1 flex-col overflow-hidden bg-card",
+          !compact && "rounded-xl border",
+        )}
       >
         {children}
       </div>
@@ -87,21 +64,13 @@ function Frame({
  */
 function ServiceOff({ compact, service }: { compact: boolean; service: "IDE" | "Browser" }) {
   return (
-    <Frame compact={compact} dark={false}>
-      <div style={{ height: "100%", display: "grid", placeItems: "center", padding: 24 }}>
-        <div
-          style={{
-            maxWidth: 380,
-            textAlign: "center",
-            fontSize: 12.5,
-            lineHeight: 1.6,
-            color: "var(--ny-text-muted)",
-          }}
-        >
-          <strong style={{ color: "var(--ny-text)" }}>{service} is off for this blueprint.</strong>{" "}
-          Its container never starts the service, so there is nothing to connect to. Turn it on in
+    <Frame compact={compact}>
+      <div className="grid h-full place-items-center p-6">
+        <p className="max-w-sm text-center text-sm text-muted-foreground">
+          <strong className="text-foreground">{service} is off for this blueprint.</strong> Its
+          container never starts the service, so there is nothing to connect to. Turn it on in
           Settings → Blueprints and restart the agent.
-        </div>
+        </p>
       </div>
     </Frame>
   );
@@ -121,7 +90,7 @@ export function SecondaryPane({
     case "ide":
       if (blueprint && !blueprint.enableIde) return <ServiceOff compact={compact} service="IDE" />;
       return (
-        <Frame compact={compact} dark>
+        <Frame compact={compact}>
           <IdeViewer agentId={agent.id} status={agent.status} />
         </Frame>
       );
@@ -129,7 +98,7 @@ export function SecondaryPane({
       if (blueprint && !blueprint.enableBrowser)
         return <ServiceOff compact={compact} service="Browser" />;
       return (
-        <Frame compact={compact} dark={false}>
+        <Frame compact={compact}>
           <BrowserViewer
             agentId={agent.id}
             status={agent.status}

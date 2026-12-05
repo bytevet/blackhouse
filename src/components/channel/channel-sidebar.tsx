@@ -1,10 +1,26 @@
+import type { ReactElement, ReactNode } from "react";
 import { Link, useLocation } from "react-router";
-import { Lock, PanelLeftClose, Plus, Settings } from "lucide-react";
-import { ThemeToggle, Tooltip } from "@notyet.im/ui";
-import { useAppTheme } from "@/components/theme-provider";
+import { HugeiconsIcon } from "@hugeicons/react";
+import {
+  LockIcon,
+  PlusSignIcon,
+  Settings01Icon,
+  SidebarLeftIcon,
+} from "@hugeicons/core-free-icons";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { cn } from "@/lib/utils";
 import { ActivityPill } from "./activity-pill";
 import { AgentAvatar, UserAvatar } from "./agent-avatar";
 import type { AgentView, ChannelView, UserView } from "./types";
+
+const focusRing = "outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
+
+/** The brand square, shared by the expanded header and the collapsed rail. */
+const brandSquare =
+  "grid size-8.5 flex-none place-items-center rounded-lg bg-primary text-[15px] font-bold text-primary-foreground";
 
 /**
  * Workspace switcher, channel list, agent roster, current user.
@@ -56,7 +72,6 @@ export function ChannelSidebar({
   /** Set on narrow viewports, where the sidebar is a drawer. */
   onClose?: () => void;
 }) {
-  const { theme, setTheme } = useAppTheme();
   // What the create-agent dialog should leave on screen behind it.
   const createAgentState = { backgroundLocation: useLocation() };
 
@@ -75,113 +90,43 @@ export function ChannelSidebar({
   }
 
   return (
-    <aside
-      style={{
-        width: "var(--bh-rail-w)",
-        maxWidth: "86vw",
-        flex: "none",
-        display: "flex",
-        flexDirection: "column",
-        background: "var(--ny-surface-sunken)",
-        borderRight: "1px solid var(--ny-border)",
-        minHeight: 0,
-        height: "100%",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          // Shares the channel header's height so the two bottom borders meet
-          // as one rule instead of stepping by a few pixels at the seam.
-          height: "var(--bh-topstrip-h)",
-          flex: "none",
-          padding: "0 14px",
-          borderBottom: "1px solid var(--ny-border)",
-        }}
-      >
+    <aside className="flex h-full min-h-0 w-(--bh-rail-w) max-w-[86vw] flex-none flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
+      {/* Shares the channel header's height so the two bottom borders meet as
+          one rule instead of stepping by a few pixels at the seam. */}
+      <div className="flex h-(--bh-topstrip-h) flex-none items-center gap-2.5 border-b border-sidebar-border px-3.5">
         <Link
           to="/channels"
           onClick={onClose}
           aria-label="Blackhouse home"
-          style={{
-            width: 34,
-            height: 34,
-            flex: "none",
-            borderRadius: 9,
-            background: "var(--ny-accent)",
-            color: "var(--ny-text-on-accent)",
-            display: "grid",
-            placeItems: "center",
-            fontWeight: 700,
-            fontSize: 15,
-            fontFamily: "var(--ny-font-mono)",
-            textDecoration: "none",
-          }}
+          className={cn(brandSquare, focusRing)}
         >
           B
         </Link>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <div
-            style={{
-              fontWeight: 600,
-              fontSize: 13.5,
-              lineHeight: 1.1,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {workspace.name}
-          </div>
-          <div
-            // Clipped rather than wrapped: the header is a fixed height shared
-            // with the channel bar next to it, so a second line here would
-            // break the rule across the top of the screen.
-            style={{
-              fontSize: 11,
-              color: "var(--ny-text-subtle)",
-              fontFamily: "var(--ny-font-mono)",
-              marginTop: 2,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {workspace.tagline}
-          </div>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm leading-tight font-semibold">{workspace.name}</div>
+          {/* Clipped rather than wrapped: the header is a fixed height shared
+              with the channel bar next to it, so a second line here would
+              break the rule across the top of the screen. */}
+          <div className="mt-0.5 truncate text-xs text-muted-foreground">{workspace.tagline}</div>
         </div>
         {onToggleCollapsed && (
-          <Tooltip content="Collapse sidebar" placement="right">
-            <button
-              type="button"
+          <RailTip label="Collapse sidebar">
+            <Button
+              variant="ghost"
+              size="icon-sm"
               onClick={onToggleCollapsed}
               aria-label="Collapse sidebar"
-              className="bh-reset bh-hover bh-focusable"
-              style={{
-                width: 28,
-                height: 28,
-                flex: "none",
-                borderRadius: 7,
-                display: "grid",
-                placeItems: "center",
-                cursor: "pointer",
-                color: "var(--ny-text-subtle)",
-              }}
+              className="text-muted-foreground hover:bg-sidebar-accent"
             >
-              <PanelLeftClose size={16} strokeWidth={2} />
-            </button>
-          </Tooltip>
+              <HugeiconsIcon icon={SidebarLeftIcon} />
+            </Button>
+          </RailTip>
         )}
       </div>
 
-      <div
-        className="bh-scroll"
-        style={{ flex: 1, overflowY: "auto", minHeight: 0, padding: "10px 8px" }}
-      >
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2.5">
         <SectionHeading label="Channels" onAdd={onCreateChannel} addLabel="Create channel" first />
-        <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+        <div className="flex flex-col gap-px">
           {channels.map((channel) => (
             <ChannelRow
               key={channel.id}
@@ -208,7 +153,7 @@ export function ChannelSidebar({
           toState={createAgentState}
           addLabel="Create agent"
         />
-        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <div className="flex flex-col gap-0.5">
           {agents.map((agent) => (
             <AgentRow
               key={agent.id}
@@ -231,62 +176,34 @@ export function ChannelSidebar({
           sits here rather than in the header because it is not part of the
           workspace's identity — it is a preference, and it belongs with the
           settings link at the foot of the rail. */}
-      <div
-        style={{
-          borderTop: "1px solid var(--ny-border)",
-          padding: "8px 12px",
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-        }}
-      >
+      <div className="flex items-center gap-2 border-t border-sidebar-border px-3 py-2">
         <UserAvatar name={currentUser.name} size={28} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div
-            style={{
-              fontSize: 12.5,
-              fontWeight: 600,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {currentUser.name}
-          </div>
-          <div
-            style={{
-              fontSize: 10.5,
-              color: "var(--ny-text-subtle)",
-              fontFamily: "var(--ny-font-mono)",
-            }}
-          >
-            {currentUser.role ?? "member"}
-          </div>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-xs font-semibold">{currentUser.name}</div>
+          <div className="text-[11px] text-muted-foreground">{currentUser.role ?? "member"}</div>
         </div>
-        <ThemeToggle
-          theme={theme}
-          onChange={(next) => setTheme(next === "light" ? "light" : "dark")}
-          label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-        />
-        <Link
-          to="/settings"
-          onClick={onClose}
-          aria-label="Workspace settings"
-          className="bh-hover bh-focusable"
-          style={{
-            width: 28,
-            height: 28,
-            flex: "none",
-            borderRadius: 7,
-            display: "grid",
-            placeItems: "center",
-            color: "var(--ny-text-subtle)",
-          }}
+        <ThemeToggle className="text-muted-foreground hover:bg-sidebar-accent" />
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          nativeButton={false}
+          render={<Link to="/settings" onClick={onClose} aria-label="Workspace settings" />}
+          className="text-muted-foreground hover:bg-sidebar-accent"
         >
-          <Settings size={16} strokeWidth={2} />
-        </Link>
+          <HugeiconsIcon icon={Settings01Icon} />
+        </Button>
       </div>
     </aside>
+  );
+}
+
+/** A tooltip on the right of a rail control. `children` is the trigger element. */
+function RailTip({ label, children }: { label: ReactNode; children: ReactElement }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={children} />
+      <TooltipContent side="right">{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -295,20 +212,16 @@ function RailNote({
   children,
   tone = "muted",
 }: {
-  children: React.ReactNode;
+  children: ReactNode;
   tone?: "muted" | "danger";
 }) {
   return (
     <div
       role={tone === "danger" ? "alert" : undefined}
-      style={{
-        padding: "6px 10px",
-        fontSize: 11,
-        lineHeight: 1.45,
-        fontFamily: "var(--ny-font-mono)",
-        color: tone === "danger" ? "var(--ny-danger-text)" : "var(--ny-text-subtle)",
-        overflowWrap: "anywhere",
-      }}
+      className={cn(
+        "px-2.5 py-1.5 text-xs leading-relaxed wrap-anywhere",
+        tone === "danger" ? "text-destructive" : "text-muted-foreground",
+      )}
     >
       {children}
     </div>
@@ -334,70 +247,31 @@ function SectionHeading({
   /** First heading in the rail: no lead-in space above it. */
   first?: boolean;
 }) {
-  const addStyle = {
-    width: 26,
-    height: 26,
-    flex: "none",
-    borderRadius: 7,
-    display: "grid",
-    placeItems: "center",
-    cursor: "pointer",
-    color: "var(--ny-text-subtle)",
-    border: "1px solid var(--ny-border)",
-  } as const;
-
+  const addClass = "text-muted-foreground hover:bg-sidebar-accent";
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 6,
-        padding: first ? "4px 6px 4px 8px" : "16px 6px 4px 8px",
-      }}
-    >
-      <span
-        style={{
-          flex: 1,
-          fontSize: 11,
-          letterSpacing: ".06em",
-          textTransform: "uppercase",
-          color: "var(--ny-text-subtle)",
-          fontFamily: "var(--ny-font-mono)",
-        }}
-      >
-        {label}
-      </span>
-      {count != null && (
-        <span
-          style={{
-            fontSize: 11,
-            color: "var(--ny-text-subtle)",
-            fontFamily: "var(--ny-font-mono)",
-          }}
-        >
-          {count}
-        </span>
-      )}
+    <div className={cn("flex items-center gap-1.5 pr-1.5 pb-1 pl-2", first ? "pt-1" : "pt-4")}>
+      <span className="flex-1 text-xs tracking-wider text-muted-foreground uppercase">{label}</span>
+      {count != null && <span className="text-xs text-muted-foreground">{count}</span>}
       {to ? (
-        <Link
-          to={to}
-          state={toState}
-          aria-label={addLabel}
-          className="bh-hover bh-focusable"
-          style={addStyle}
+        <Button
+          variant="outline"
+          size="icon-xs"
+          nativeButton={false}
+          render={<Link to={to} state={toState} aria-label={addLabel} />}
+          className={addClass}
         >
-          <Plus size={16} strokeWidth={2.2} />
-        </Link>
+          <HugeiconsIcon icon={PlusSignIcon} />
+        </Button>
       ) : (
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          size="icon-xs"
           onClick={onAdd}
           aria-label={addLabel}
-          className="bh-reset bh-hover bh-focusable"
-          style={addStyle}
+          className={addClass}
         >
-          <Plus size={16} strokeWidth={2.2} />
-        </button>
+          <HugeiconsIcon icon={PlusSignIcon} />
+        </Button>
       )}
     </div>
   );
@@ -417,18 +291,13 @@ function ChannelRow({
       to={`/channels/${channel.slug}`}
       onClick={onNavigate}
       aria-current={active ? "page" : undefined}
-      className={active ? "bh-focusable" : "bh-hover bh-focusable"}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 8,
-        padding: "4px 8px",
-        borderRadius: 7,
-        textDecoration: "none",
-        background: active ? "var(--ny-surface-selected)" : "transparent",
-        color: active ? "var(--ny-text)" : "var(--ny-text-muted)",
-        fontWeight: active ? 600 : 400,
-      }}
+      className={cn(
+        "flex items-center gap-2 rounded-lg px-2 py-1",
+        focusRing,
+        active
+          ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
+          : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+      )}
     >
       {/*
         `#` or a lock, the convention people already know from every other
@@ -440,45 +309,28 @@ function ChannelRow({
       <span
         aria-hidden={!channel.isPrivate}
         title={channel.isPrivate ? "Private — members only" : undefined}
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          flex: "none",
-          fontFamily: "var(--ny-font-mono)",
-          color: active ? "var(--ny-accent-text)" : "var(--ny-text-subtle)",
-        }}
+        className={cn(
+          "inline-flex flex-none items-center",
+          active ? "text-primary" : "text-muted-foreground",
+        )}
       >
-        {channel.isPrivate ? <Lock size={12} strokeWidth={2.2} aria-label="Private" /> : "#"}
+        {channel.isPrivate ? (
+          <HugeiconsIcon icon={LockIcon} className="size-3" aria-label="Private" />
+        ) : (
+          "#"
+        )}
       </span>
-      <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
-        {channel.slug}
-      </span>
+      <span className="min-w-0 truncate">{channel.slug}</span>
       {channel.unreadCount > 0 && (
         <span
           title={`${channel.unreadCount} unread`}
-          style={{
-            marginLeft: "auto",
-            fontSize: 11,
-            fontFamily: "var(--ny-font-mono)",
-            background: "var(--ny-accent)",
-            color: "var(--ny-text-on-accent)",
-            borderRadius: 20,
-            padding: "1px 7px",
-          }}
+          className="ml-auto rounded-full bg-primary px-1.5 text-xs text-primary-foreground"
         >
           {channel.unreadCount}
         </span>
       )}
       {channel.hasMention && channel.unreadCount === 0 && (
-        <span
-          title="You were mentioned"
-          style={{
-            marginLeft: "auto",
-            fontSize: 11,
-            fontFamily: "var(--ny-font-mono)",
-            color: "var(--ny-danger-text)",
-          }}
-        >
+        <span title="You were mentioned" className="ml-auto text-xs text-destructive">
           ●
         </span>
       )}
@@ -503,47 +355,21 @@ function AgentRow({
       // gets the same selected treatment rather than looking like a link you
       // have not followed.
       aria-current={active ? "page" : undefined}
-      className="bh-hover bh-focusable"
-      style={{
-        display: "flex",
-        gap: 8,
-        alignItems: "flex-start",
-        padding: 8,
-        borderRadius: 9,
-        textDecoration: "none",
-        color: "inherit",
-        background: active ? "var(--ny-surface-selected)" : "transparent",
-      }}
+      className={cn(
+        "flex items-start gap-2 rounded-lg p-2 hover:bg-sidebar-accent",
+        focusRing,
+        active && "bg-sidebar-accent",
+      )}
     >
-      <span style={{ marginTop: 1 }}>
-        <AgentAvatar agent={agent} size={30} />
+      <span className="mt-px">
+        <AgentAvatar agent={agent} size={30} surface="ring-sidebar" />
       </span>
-      <span style={{ minWidth: 0, flex: 1 }}>
-        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <span
-            style={{
-              fontFamily: "var(--ny-font-mono)",
-              fontSize: 13,
-              fontWeight: 600,
-              color: "var(--ny-text)",
-            }}
-          >
-            @{agent.handle}
-          </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5">
+          <span className="text-sm font-semibold">@{agent.handle}</span>
           <ActivityPill activity={agent.activity} />
         </span>
-        <span
-          style={{
-            display: "block",
-            fontSize: 11.5,
-            color: "var(--ny-text-subtle)",
-            marginTop: 2,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-            fontFamily: "var(--ny-font-mono)",
-          }}
-        >
+        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
           {agent.statusLine ?? agent.status}
         </span>
       </span>
@@ -577,237 +403,128 @@ function CollapsedRail({
   onExpand?: () => void;
   onNavigate?: () => void;
 }) {
-  const { theme, setTheme } = useAppTheme();
   const createAgentState = { backgroundLocation: useLocation() };
 
   return (
-    <aside
-      style={{
-        width: 60,
-        flex: "none",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        gap: 8,
-        padding: "12px 0",
-        background: "var(--ny-surface-sunken)",
-        borderRight: "1px solid var(--ny-border)",
-        minHeight: 0,
-      }}
-    >
-      <Tooltip content="Expand sidebar" placement="right">
+    <aside className="flex min-h-0 w-15 flex-none flex-col items-center gap-2 border-r border-sidebar-border bg-sidebar py-3 text-sidebar-foreground">
+      <RailTip label="Expand sidebar">
         <button
           type="button"
           onClick={onExpand}
           aria-label="Expand sidebar"
-          className="bh-reset bh-focusable"
-          style={{
-            width: 34,
-            height: 34,
-            flex: "none",
-            borderRadius: 9,
-            background: "var(--ny-accent)",
-            color: "var(--ny-text-on-accent)",
-            display: "grid",
-            placeItems: "center",
-            fontWeight: 700,
-            fontSize: 15,
-            fontFamily: "var(--ny-font-mono)",
-            cursor: "pointer",
-          }}
+          className={cn(brandSquare, focusRing, "cursor-pointer")}
         >
           B
         </button>
-      </Tooltip>
+      </RailTip>
 
       <RailDivider />
 
-      <div className="bh-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-          {channels.map((channel) => (
-            <Tooltip
-              key={channel.id}
-              content={`${channel.isPrivate ? "🔒 " : "#"}${channel.slug}${
-                channel.isPrivate ? " · private" : ""
-              }${channel.unreadCount ? ` · ${channel.unreadCount} unread` : ""}`}
-              placement="right"
-            >
-              <Link
-                to={`/channels/${channel.slug}`}
-                onClick={onNavigate}
-                aria-label={`#${channel.slug}`}
-                aria-current={channel.slug === activeSlug ? "page" : undefined}
-                className="bh-hover bh-focusable"
-                style={{
-                  position: "relative",
-                  width: 34,
-                  height: 34,
-                  flex: "none",
-                  borderRadius: 9,
-                  display: "grid",
-                  placeItems: "center",
-                  textDecoration: "none",
-                  fontFamily: "var(--ny-font-mono)",
-                  fontSize: 13,
-                  fontWeight: 600,
-                  ...(channel.slug === activeSlug
-                    ? {
-                        background: "var(--ny-surface-selected)",
-                        color: "var(--ny-text)",
-                        // Inset rather than a border, so selecting a square
-                        // does not change its size and shift the column.
-                        boxShadow: "inset 0 0 0 1px var(--ny-accent-border)",
-                      }
-                    : {
-                        background: "var(--ny-surface)",
-                        border: "1px solid var(--ny-border)",
-                        color: "var(--ny-text-muted)",
-                      }),
-                }}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="flex flex-col items-center gap-1.5 py-1">
+          {channels.map((channel) => {
+            const active = channel.slug === activeSlug;
+            return (
+              <RailTip
+                key={channel.id}
+                label={`${channel.isPrivate ? "🔒 " : "#"}${channel.slug}${
+                  channel.isPrivate ? " · private" : ""
+                }${channel.unreadCount ? ` · ${channel.unreadCount} unread` : ""}`}
               >
-                {channel.slug.slice(0, 1).toUpperCase()}
-                {channel.isPrivate && <RailLock />}
-                {channel.unreadCount > 0 && <RailBadge count={channel.unreadCount} />}
-                {channel.hasMention && <RailMentionDot />}
-              </Link>
-            </Tooltip>
-          ))}
+                <Link
+                  to={`/channels/${channel.slug}`}
+                  onClick={onNavigate}
+                  aria-label={`#${channel.slug}`}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    // Inset ring rather than a border when active, so selecting
+                    // a square does not change its size and shift the column.
+                    "relative grid size-8.5 flex-none place-items-center rounded-lg text-sm font-semibold",
+                    focusRing,
+                    active
+                      ? "bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-primary ring-inset"
+                      : "border border-sidebar-border bg-background text-muted-foreground hover:bg-sidebar-accent",
+                  )}
+                >
+                  {channel.slug.slice(0, 1).toUpperCase()}
+                  {channel.isPrivate && <RailLock />}
+                  {channel.unreadCount > 0 && <RailBadge count={channel.unreadCount} />}
+                  {channel.hasMention && <RailMentionDot />}
+                </Link>
+              </RailTip>
+            );
+          })}
 
           {agents.length > 0 && <RailDivider />}
 
           {agents.map((agent) => (
-            <Tooltip
+            <RailTip
               key={agent.id}
-              content={`@${agent.handle} · ${agent.activity} · ${agent.statusLine ?? agent.status}`}
-              placement="right"
+              label={`@${agent.handle} · ${agent.activity} · ${agent.statusLine ?? agent.status}`}
             >
               <Link
                 to={`/agents/${agent.id}`}
                 onClick={onNavigate}
                 aria-label={`@${agent.handle}`}
                 aria-current={agent.id === activeAgentId ? "page" : undefined}
-                className="bh-focusable"
-                style={{
-                  display: "grid",
-                  placeItems: "center",
-                  width: 38,
-                  height: 38,
-                  flex: "none",
-                  borderRadius: 10,
-                  textDecoration: "none",
-                  background:
-                    agent.id === activeAgentId ? "var(--ny-surface-selected)" : "transparent",
-                }}
+                className={cn(
+                  "grid size-9.5 flex-none place-items-center rounded-xl",
+                  focusRing,
+                  agent.id === activeAgentId && "bg-sidebar-accent",
+                )}
               >
-                <AgentAvatar agent={agent} size={30} />
+                <AgentAvatar agent={agent} size={30} surface="ring-sidebar" />
               </Link>
-            </Tooltip>
+            </RailTip>
           ))}
 
-          <Tooltip content="Create agent" placement="right">
+          <RailTip label="Create agent">
             <Link
               to="/agents/new"
               state={createAgentState}
               onClick={onNavigate}
               aria-label="Create agent"
-              className="bh-hover bh-focusable"
-              style={{
-                width: 34,
-                height: 34,
-                flex: "none",
-                borderRadius: 9,
-                border: "1px dashed var(--ny-border-strong)",
-                display: "grid",
-                placeItems: "center",
-                color: "var(--ny-text-subtle)",
-              }}
+              className={cn(
+                "grid size-8.5 flex-none place-items-center rounded-lg border border-dashed border-sidebar-border text-muted-foreground hover:bg-sidebar-accent",
+                focusRing,
+              )}
             >
-              <Plus size={16} strokeWidth={2.2} />
+              <HugeiconsIcon icon={PlusSignIcon} className="size-4" />
             </Link>
-          </Tooltip>
+          </RailTip>
         </div>
       </div>
 
-      <div
-        style={{
-          marginTop: "auto",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: 8,
-          paddingTop: 8,
-        }}
-      >
-        <ThemeToggle
-          theme={theme}
-          onChange={(next) => setTheme(next === "light" ? "light" : "dark")}
-          label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-        />
-        <Tooltip content="Workspace settings" placement="right">
-          <Link
-            to="/settings"
-            onClick={onNavigate}
-            aria-label="Workspace settings"
-            className="bh-hover bh-focusable"
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: 8,
-              display: "grid",
-              placeItems: "center",
-              color: "var(--ny-text-subtle)",
-            }}
+      <div className="mt-auto flex flex-col items-center gap-2 pt-2">
+        <ThemeToggle className="text-muted-foreground hover:bg-sidebar-accent" />
+        <RailTip label="Workspace settings">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            nativeButton={false}
+            render={<Link to="/settings" onClick={onNavigate} aria-label="Workspace settings" />}
+            className="text-muted-foreground hover:bg-sidebar-accent"
           >
-            <Settings size={16} strokeWidth={2} />
-          </Link>
-        </Tooltip>
-        <Tooltip
-          content={`${currentUser.name} · ${currentUser.role ?? "member"}`}
-          placement="right"
-        >
-          <span style={{ display: "grid", placeItems: "center" }}>
+            <HugeiconsIcon icon={Settings01Icon} />
+          </Button>
+        </RailTip>
+        <RailTip label={`${currentUser.name} · ${currentUser.role ?? "member"}`}>
+          <span className="grid place-items-center">
             <UserAvatar name={currentUser.name} size={30} />
           </span>
-        </Tooltip>
+        </RailTip>
       </div>
     </aside>
   );
 }
 
 function RailDivider() {
-  return (
-    <div
-      aria-hidden
-      style={{
-        width: 24,
-        height: 1,
-        flex: "none",
-        background: "var(--ny-border)",
-        margin: "4px 0",
-      }}
-    />
-  );
+  return <Separator aria-hidden className="my-1 w-6! flex-none bg-sidebar-border" />;
 }
 
 function RailBadge({ count }: { count: number }) {
   return (
-    <span
-      style={{
-        position: "absolute",
-        top: -3,
-        right: -3,
-        minWidth: 16,
-        height: 16,
-        padding: "0 4px",
-        borderRadius: 20,
-        background: "var(--ny-accent)",
-        color: "var(--ny-text-on-accent)",
-        fontFamily: "var(--ny-font-mono)",
-        fontSize: 9.5,
-        display: "grid",
-        placeItems: "center",
-      }}
-    >
+    <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] text-primary-foreground">
       {count > 99 ? "99+" : count}
     </span>
   );
@@ -824,20 +541,9 @@ function RailLock() {
   return (
     <span
       aria-hidden
-      style={{
-        position: "absolute",
-        bottom: -3,
-        left: -3,
-        width: 13,
-        height: 13,
-        borderRadius: "50%",
-        display: "grid",
-        placeItems: "center",
-        background: "var(--ny-surface-sunken)",
-        color: "var(--ny-text-subtle)",
-      }}
+      className="absolute -bottom-1 -left-1 grid size-3.5 place-items-center rounded-full bg-sidebar text-muted-foreground"
     >
-      <Lock size={8} strokeWidth={2.6} />
+      <HugeiconsIcon icon={LockIcon} className="size-2" />
     </span>
   );
 }
@@ -847,16 +553,7 @@ function RailMentionDot() {
   return (
     <span
       aria-hidden
-      style={{
-        position: "absolute",
-        bottom: -2,
-        right: -2,
-        width: 8,
-        height: 8,
-        borderRadius: "50%",
-        background: "var(--ny-danger)",
-        border: "2px solid var(--ny-surface-sunken)",
-      }}
+      className="absolute -right-0.5 -bottom-0.5 size-2 rounded-full bg-destructive ring-2 ring-sidebar"
     />
   );
 }

@@ -1,20 +1,24 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
-import { LogOut } from "lucide-react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Logout01Icon } from "@hugeicons/core-free-icons";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import {
-  Alert,
-  Button,
-  Field,
-  Input,
-  Panel,
-  PanelHeading,
-  Text,
-  Toast,
-  ToastViewport,
-} from "@notyet.im/ui";
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { client, unwrap } from "@/lib/api";
 import { signOut, useSession } from "@/lib/auth-client";
+import { toneClasses } from "@/lib/agent-status";
 
 /**
  * The signed-in user's own account: display name, password, sign out.
@@ -36,6 +40,14 @@ export function ProfilePage() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  // There is no toast in the kit; the confirmation is an inline notice that
+  // clears itself, the way the old toast timed out.
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => setSaved(false), 3000);
+    return () => window.clearTimeout(timer);
+  }, [saved]);
 
   async function save(body: Record<string, string>) {
     setBusy(true);
@@ -74,105 +86,133 @@ export function ProfilePage() {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <div className="flex flex-col gap-5">
       <div>
-        <h1 style={{ margin: 0, fontSize: 20, fontWeight: 700, letterSpacing: "-.01em" }}>
-          {t("profile.title")}
-        </h1>
-        <Text as="p" size="sm" tone="muted" style={{ marginTop: 4, lineHeight: 1.5 }}>
+        <h1 className="text-2xl font-semibold">{t("profile.title")}</h1>
+        <p className="mt-1 text-sm leading-normal text-muted-foreground">
           {t("profile.description")}
-        </Text>
+        </p>
       </div>
 
       {error && (
-        <Alert tone="danger" title={t("profile.failed")} onDismiss={() => setError(null)}>
-          {error}
+        <Alert variant="destructive">
+          <AlertTitle>{t("profile.failed")}</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+          <AlertAction>
+            <Button variant="ghost" size="xs" onClick={() => setError(null)}>
+              {t("common.close")}
+            </Button>
+          </AlertAction>
         </Alert>
       )}
 
-      <Panel
-        header={<PanelHeading title={t("profile.identity")} subtitle={session?.user?.email} />}
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <Field
-            label={t("profile.displayName")}
-            help={t("profile.displayNameHelp")}
-            error={errors.name}
-          >
-            <Input value={name} onChange={setName} placeholder={t("profile.namePlaceholder")} />
-          </Field>
-          <div>
-            <Button variant="primary" size="sm" loading={busy} onClick={() => void saveName()}>
-              {t("common.save")}
+      {saved && (
+        <Alert role="status" className={toneClasses.success.soft}>
+          <AlertTitle>{t("profile.updated")}</AlertTitle>
+          <AlertAction>
+            <Button variant="ghost" size="xs" onClick={() => setSaved(false)}>
+              {t("common.close")}
             </Button>
-          </div>
-        </div>
-      </Panel>
+          </AlertAction>
+        </Alert>
+      )}
 
-      <Panel
-        header={
-          <PanelHeading
-            title={t("profile.changePassword")}
-            subtitle={t("profile.changePasswordHelp")}
-          />
-        }
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <Field label={t("profile.currentPassword")} error={errors.currentPassword}>
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("profile.identity")}</CardTitle>
+          {session?.user?.email && <CardDescription>{session.user.email}</CardDescription>}
+        </CardHeader>
+        <CardContent>
+          <Field data-invalid={!!errors.name || undefined}>
+            <FieldLabel htmlFor="profile-name">{t("profile.displayName")}</FieldLabel>
             <Input
+              id="profile-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={t("profile.namePlaceholder")}
+              aria-invalid={!!errors.name || undefined}
+            />
+            <FieldDescription>{t("profile.displayNameHelp")}</FieldDescription>
+            <FieldError>{errors.name}</FieldError>
+          </Field>
+        </CardContent>
+        <CardFooter>
+          <Button size="sm" disabled={busy} onClick={() => void saveName()}>
+            {busy && <Spinner />}
+            {t("common.save")}
+          </Button>
+        </CardFooter>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("profile.changePassword")}</CardTitle>
+          <CardDescription>{t("profile.changePasswordHelp")}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <Field data-invalid={!!errors.currentPassword || undefined}>
+            <FieldLabel htmlFor="profile-current-password">
+              {t("profile.currentPassword")}
+            </FieldLabel>
+            <Input
+              id="profile-current-password"
               type="password"
               value={currentPassword}
-              onChange={setCurrentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
               autoComplete="current-password"
+              aria-invalid={!!errors.currentPassword || undefined}
             />
+            <FieldError>{errors.currentPassword}</FieldError>
           </Field>
-          <div className="bh-form-pair">
-            <Field label={t("profile.newPassword")} error={errors.newPassword}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field data-invalid={!!errors.newPassword || undefined}>
+              <FieldLabel htmlFor="profile-new-password">{t("profile.newPassword")}</FieldLabel>
               <Input
+                id="profile-new-password"
                 type="password"
                 value={newPassword}
-                onChange={setNewPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
                 autoComplete="new-password"
+                aria-invalid={!!errors.newPassword || undefined}
               />
+              <FieldError>{errors.newPassword}</FieldError>
             </Field>
-            <Field label={t("profile.confirmPassword")} error={errors.confirmPassword}>
+            <Field data-invalid={!!errors.confirmPassword || undefined}>
+              <FieldLabel htmlFor="profile-confirm-password">
+                {t("profile.confirmPassword")}
+              </FieldLabel>
               <Input
+                id="profile-confirm-password"
                 type="password"
                 value={confirmPassword}
-                onChange={setConfirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
                 autoComplete="new-password"
+                aria-invalid={!!errors.confirmPassword || undefined}
               />
+              <FieldError>{errors.confirmPassword}</FieldError>
             </Field>
           </div>
-          <div>
-            <Button variant="primary" size="sm" loading={busy} onClick={() => void savePassword()}>
-              {t("profile.updatePassword")}
-            </Button>
-          </div>
-        </div>
-      </Panel>
+        </CardContent>
+        <CardFooter>
+          <Button size="sm" disabled={busy} onClick={() => void savePassword()}>
+            {busy && <Spinner />}
+            {t("profile.updatePassword")}
+          </Button>
+        </CardFooter>
+      </Card>
 
       <div>
         <Button
-          variant="secondary"
+          variant="outline"
           size="sm"
-          iconStart={<LogOut size={14} />}
           onClick={() => {
             void signOut().then(() => navigate("/login", { replace: true }));
           }}
         >
+          <HugeiconsIcon icon={Logout01Icon} className="size-4" />
           {t("nav.signOut")}
         </Button>
       </div>
-
-      <ToastViewport>
-        <Toast
-          open={saved}
-          onClose={() => setSaved(false)}
-          tone="success"
-          title={t("profile.updated")}
-        />
-      </ToastViewport>
     </div>
   );
 }

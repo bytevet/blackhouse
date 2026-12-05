@@ -1,12 +1,24 @@
 import type { ReactNode } from "react";
-import { Badge, Button, Tooltip } from "@notyet.im/ui";
-import { LayoutGrid, Play, RotateCw, ShieldAlert, Square } from "lucide-react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import {
+  GridViewIcon,
+  PlayIcon,
+  RotateClockwiseIcon,
+  ShieldAlertIcon,
+  StopIcon,
+} from "@hugeicons/core-free-icons";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   agentActivityConfig,
   agentStatusConfig,
-  toneVar,
+  toneClasses,
   type StatusTone,
 } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
 import type {
   AgentBlueprint,
   AgentDetail,
@@ -20,7 +32,7 @@ import {
   formatCents,
   initialsOf,
 } from "./agent-facts";
-import { StatusPill, toneBorderVar, toneSubtleVar } from "./status-pill";
+import { StatusPill } from "./status-pill";
 
 /**
  * Identity and posture, in one band under the top bar.
@@ -91,29 +103,40 @@ function MetaBlock({
   label,
   children,
   title,
-  minWidth,
+  className,
 }: {
   label: string;
   children: ReactNode;
   title?: string;
-  minWidth?: number;
+  className?: string;
 }) {
   return (
-    <div style={{ minWidth }} title={title}>
-      <div
-        style={{
-          fontSize: 10,
-          fontFamily: "var(--ny-font-mono)",
-          textTransform: "uppercase",
-          letterSpacing: ".05em",
-          color: "var(--ny-text-subtle)",
-          marginBottom: 4,
-        }}
-      >
-        {label}
-      </div>
+    <div className={className} title={title}>
+      <div className="mb-1 text-[10px] tracking-wider text-muted-foreground uppercase">{label}</div>
       {children}
     </div>
+  );
+}
+
+/** A badge with an explanation behind it, reachable by keyboard as well as hover. */
+function TipBadge({
+  tip,
+  tone,
+  children,
+}: {
+  tip: ReactNode;
+  tone: StatusTone;
+  children: ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span tabIndex={0} className="inline-flex rounded-3xl" />}>
+        <Badge variant="outline" className={toneClasses[tone].soft}>
+          {children}
+        </Badge>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-xs">{tip}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -127,18 +150,9 @@ function MetaBlock({
  * an animation would promise one that is never coming. It keeps the row's
  * width so the header does not reflow when the real value lands.
  */
-function MetaEmpty({ width }: { width: number }) {
+function MetaEmpty({ className }: { className: string }) {
   return (
-    <span
-      aria-hidden="true"
-      style={{
-        display: "inline-block",
-        width,
-        height: 14,
-        borderRadius: 4,
-        background: "var(--ny-surface-active)",
-      }}
-    />
+    <span aria-hidden="true" className={cn("inline-block h-3.5 rounded bg-muted", className)} />
   );
 }
 
@@ -177,85 +191,34 @@ export function AgentHeader({
   const pulsing = starting || (statusEntry.pulse && !awaitingStart);
 
   return (
-    <div style={{ flex: "none", borderBottom: "1px solid var(--ny-border)" }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 18,
-          padding: "16px 20px",
-          flexWrap: "wrap",
-        }}
-      >
+    <div className="flex-none border-b">
+      <div className="flex flex-wrap items-center gap-4 px-5 py-4">
         {/* Avatar tile + process dot. The dot is the container; the pills
             below are the agent process. They fail independently. */}
-        <div style={{ position: "relative", flex: "none" }}>
-          <div
-            style={{
-              width: 52,
-              height: 52,
-              borderRadius: 13,
-              background: "var(--ny-surface-raised)",
-              border: "1.5px solid var(--ny-accent-border)",
-              display: "grid",
-              placeItems: "center",
-              fontFamily: "var(--ny-font-mono)",
-              fontSize: 18,
-              fontWeight: 700,
-              color: "var(--ny-accent-text)",
-            }}
-          >
+        <div className="relative flex-none">
+          <div className="grid size-13 place-items-center rounded-xl border bg-muted text-lg font-bold text-primary">
             {initialsOf(agent.displayName, agent.handle)}
           </div>
           <span
-            className="bh-dot"
             aria-hidden="true"
             title={labelOf(statusEntry.labelKey)}
-            style={
-              {
-                position: "absolute",
-                right: -3,
-                bottom: -3,
-                width: 15,
-                height: 15,
-                borderRadius: "50%",
-                background: toneVar(dotTone),
-                border: "3px solid var(--ny-bg)",
-                "--bh-ring-color": toneVar(dotTone),
-                animation: pulsing
-                  ? "bhPulse 1.8s ease-in-out infinite"
-                  : activityEntry.ring
-                    ? "bhRing 1.8s ease-out infinite"
-                    : undefined,
-              } as React.CSSProperties
-            }
+            className={cn(
+              "absolute -right-1 -bottom-1 size-4 rounded-full border-3 border-background",
+              toneClasses[dotTone].dot,
+              pulsing && "animate-pulse",
+              !pulsing &&
+                activityEntry.ring &&
+                cn("ring-2 animate-pulse", toneClasses[dotTone].ring),
+            )}
           />
         </div>
 
-        <div style={{ minWidth: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <span style={{ fontSize: 19, fontWeight: 700, color: "var(--ny-text)" }}>
-              {agent.displayName}
-            </span>
-            <span
-              style={{
-                fontFamily: "var(--ny-font-mono)",
-                fontSize: 14,
-                color: "var(--ny-text-subtle)",
-              }}
-            >
-              @{agent.handle}
-            </span>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-lg font-bold">{agent.displayName}</span>
+            <span className="text-sm text-muted-foreground">@{agent.handle}</span>
           </div>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              marginTop: 7,
-              flexWrap: "wrap",
-            }}
-          >
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
             <StatusPill tone={statusEntry.tone} dot pulse={pulsing}>
               {labelOf(statusEntry.labelKey)}
             </StatusPill>
@@ -286,131 +249,85 @@ export function AgentHeader({
           </div>
         </div>
 
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 20,
-            marginLeft: 8,
-            flexWrap: "wrap",
-          }}
-        >
+        <div className="flex flex-wrap items-center gap-5 md:ml-2">
           <MetaBlock label="Blueprint">
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-              <span
-                style={{
-                  fontFamily: "var(--ny-font-mono)",
-                  fontSize: 12,
-                  color: "var(--ny-text)",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                }}
-              >
-                <LayoutGrid size={12} strokeWidth={2} aria-hidden="true" />
-                {blueprint ? blueprint.name : <MetaEmpty width={88} />}
+            <span className="inline-flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs">
+                <HugeiconsIcon icon={GridViewIcon} aria-hidden="true" className="size-3" />
+                {blueprint ? blueprint.name : <MetaEmpty className="w-22" />}
               </span>
               {missingImage && (
-                <Tooltip content="No image was recorded for this agent — its blueprint had not been built when the agent was created. Build it in Settings → Blueprints.">
-                  <span style={{ display: "inline-flex" }} tabIndex={0}>
-                    <Badge tone="warning" variant="subtle" size="sm">
-                      no image
-                    </Badge>
-                  </span>
-                </Tooltip>
+                <TipBadge
+                  tone="warning"
+                  tip="No image was recorded for this agent — its blueprint had not been built when the agent was created. Build it in Settings → Blueprints."
+                >
+                  no image
+                </TipBadge>
               )}
             </span>
           </MetaBlock>
 
           <MetaBlock label="Sandbox">
-            <Tooltip content={runtime.detail}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }} tabIndex={0}>
-                <Badge
-                  tone={runtime.tone}
-                  variant={runtime.fellBack ? "solid" : "subtle"}
-                  size="sm"
-                >
-                  {runtime.fellBack
-                    ? `${runtime.label} · ${runtime.requestedLabel} requested`
-                    : runtime.pending
-                      ? `${runtime.label} · pending`
-                      : runtime.label}
-                </Badge>
-              </span>
-            </Tooltip>
+            <TipBadge tone={runtime.tone} tip={runtime.detail}>
+              {runtime.fellBack
+                ? `${runtime.label} · ${runtime.requestedLabel} requested`
+                : runtime.pending
+                  ? `${runtime.label} · pending`
+                  : runtime.label}
+            </TipBadge>
           </MetaBlock>
 
           <MetaBlock label="Egress">
             {egress ? (
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                <Tooltip content={egress.detail}>
-                  <span style={{ display: "inline-flex" }} tabIndex={0}>
-                    <Badge tone={egress.tone} variant="subtle" size="sm">
-                      {egress.label}
-                    </Badge>
-                  </span>
-                </Tooltip>
+              <span className="inline-flex items-center gap-2">
+                <TipBadge tone={egress.tone} tip={egress.detail}>
+                  {egress.label}
+                </TipBadge>
                 {/* A configured allowlist that nothing applies is the network
                     twin of a silent sandbox fallback, so it gets its own badge
                     rather than living only in the tooltip above. */}
                 {egress.unenforced && (
-                  <Tooltip content="Egress enforcement is off for this instance — no proxy is applied, so this agent can reach any host regardless of the policy above.">
-                    <span style={{ display: "inline-flex" }} tabIndex={0}>
-                      <Badge tone="warning" variant="solid" size="sm">
-                        not enforced
-                      </Badge>
-                    </span>
-                  </Tooltip>
+                  <TipBadge
+                    tone="warning"
+                    tip="Egress enforcement is off for this instance — no proxy is applied, so this agent can reach any host regardless of the policy above."
+                  >
+                    not enforced
+                  </TipBadge>
                 )}
               </span>
             ) : (
-              <MetaEmpty width={72} />
+              <MetaEmpty className="w-18" />
             )}
           </MetaBlock>
 
-          <MetaBlock label="Budget" minWidth={168} title={budget.detail}>
+          <MetaBlock label="Budget" className="min-w-42" title={budget.detail}>
             <BudgetMeter agent={agent} />
           </MetaBlock>
         </div>
 
-        <div
-          style={{
-            marginLeft: "auto",
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-          }}
-        >
+        <div className="ml-auto flex items-center gap-2">
           {running ? (
             <>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={busy}
-                onClick={onRestart}
-                iconStart={<RotateCw size={13} strokeWidth={2} aria-hidden="true" />}
-              >
+              <Button variant="outline" size="sm" disabled={busy} onClick={onRestart}>
+                <HugeiconsIcon
+                  icon={RotateClockwiseIcon}
+                  aria-hidden="true"
+                  data-icon="inline-start"
+                />
                 Restart
               </Button>
-              <Button
-                variant="danger"
-                size="sm"
-                disabled={busy}
-                onClick={onStop}
-                iconStart={<Square size={13} strokeWidth={2} aria-hidden="true" />}
-              >
+              <Button variant="destructive" size="sm" disabled={busy} onClick={onStop}>
+                <HugeiconsIcon icon={StopIcon} aria-hidden="true" data-icon="inline-start" />
                 Stop
               </Button>
             </>
           ) : (
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={busy || agent.status === "destroyed"}
-              loading={busy}
-              onClick={onStart}
-              iconStart={<Play size={13} strokeWidth={2} aria-hidden="true" />}
-            >
+            <Button size="sm" disabled={busy || agent.status === "destroyed"} onClick={onStart}>
+              {busy ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <HugeiconsIcon icon={PlayIcon} aria-hidden="true" data-icon="inline-start" />
+              )}
               Start
             </Button>
           )}
@@ -421,30 +338,12 @@ export function AgentHeader({
           tooltip. Believing you have a syscall boundary you do not have is
           exactly the failure this banner exists to prevent. */}
       {runtime.fellBack && (
-        <div
-          role="status"
-          style={{
-            display: "flex",
-            alignItems: "flex-start",
-            gap: 10,
-            margin: "0 20px 14px",
-            padding: "9px 12px",
-            borderRadius: 9,
-            border: `1px solid ${toneBorderVar("danger")}`,
-            background: toneSubtleVar("danger"),
-            color: "var(--ny-danger-text)",
-          }}
-        >
-          <ShieldAlert
-            size={16}
-            strokeWidth={2}
-            style={{ flex: "none", marginTop: 1 }}
-            aria-hidden="true"
-          />
-          <span style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+        <Alert variant="destructive" role="status" className="mx-5 mb-3.5 w-auto">
+          <HugeiconsIcon icon={ShieldAlertIcon} aria-hidden="true" />
+          <AlertDescription>
             <strong>Sandbox fallback.</strong> {runtime.detail}
-          </span>
-        </div>
+          </AlertDescription>
+        </Alert>
       )}
     </div>
   );
@@ -463,25 +362,8 @@ function BudgetMeter({ agent }: { agent: AgentDetail }) {
   if (!budget.capped) {
     return (
       <div>
-        <span
-          style={{
-            fontFamily: "var(--ny-font-mono)",
-            fontSize: 12,
-            color: "var(--ny-text)",
-          }}
-        >
-          {formatCents(budget.spentCents)}
-        </span>
-        <div
-          style={{
-            fontSize: 10,
-            color: "var(--ny-text-subtle)",
-            marginTop: 4,
-            fontFamily: "var(--ny-font-mono)",
-          }}
-        >
-          uncapped
-        </div>
+        <span className="text-xs">{formatCents(budget.spentCents)}</span>
+        <div className="mt-1 text-[10px] text-muted-foreground">uncapped</div>
       </div>
     );
   }
@@ -494,49 +376,19 @@ function BudgetMeter({ agent }: { agent: AgentDetail }) {
       aria-valuemax={100}
       aria-label={`Daily budget: ${budget.amountLabel}`}
     >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          gap: 10,
-          fontSize: 10,
-          fontFamily: "var(--ny-font-mono)",
-          color: "var(--ny-text-muted)",
-          marginBottom: 5,
-        }}
-      >
-        <span>{budget.amountLabel}</span>
-      </div>
-      <div
-        style={{
-          height: 6,
-          borderRadius: 20,
-          background: "var(--ny-surface-active)",
-          overflow: "hidden",
-        }}
-      >
+      <div className="mb-1 text-[10px] text-muted-foreground">{budget.amountLabel}</div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+        {/* The fill is data, so its width is the one inline style here. */}
         <div
-          style={{
-            width: `${budget.fillPct}%`,
-            height: "100%",
-            borderRadius: 20,
-            background:
-              budget.tone === "danger"
-                ? "var(--ny-danger)"
-                : budget.tone === "warning"
-                  ? "var(--ny-warning)"
-                  : "var(--ny-success)",
-            transition: "width .2s",
-          }}
+          className={cn("h-full rounded-full transition-[width]", toneClasses[budget.tone].dot)}
+          style={{ width: `${budget.fillPct}%` }}
         />
       </div>
       <div
-        style={{
-          fontSize: 10,
-          color: budget.paused ? "var(--ny-warning-text)" : "var(--ny-text-subtle)",
-          marginTop: 4,
-          fontFamily: "var(--ny-font-mono)",
-        }}
+        className={cn(
+          "mt-1 text-[10px]",
+          budget.paused ? toneClasses.warning.text : "text-muted-foreground",
+        )}
       >
         {budget.paused ? "paused · cap reached" : "resets daily · 00:00 UTC"}
       </div>

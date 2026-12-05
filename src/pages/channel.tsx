@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useOutletContext, useParams } from "react-router";
-import { CircleAlert } from "lucide-react";
-import { Button } from "@notyet.im/ui";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { AlertCircleIcon } from "@hugeicons/core-free-icons";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { ChannelHeader } from "@/components/channel/channel-header";
 import { Composer } from "@/components/channel/composer";
 import { MembersDialog } from "@/components/channel/members-dialog";
@@ -101,7 +103,7 @@ export function ChannelPage() {
             onOpenSidebar={onOpenSidebar}
           />
 
-          <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
+          <div className="flex min-h-0 flex-1">
             <Transcript
               entries={data.entries}
               knownHandles={knownHandles}
@@ -184,22 +186,9 @@ function NotMemberNote({
   return (
     <div
       role="status"
-      style={{
-        flex: "none",
-        display: "flex",
-        alignItems: "center",
-        flexWrap: "wrap",
-        gap: 8,
-        margin: "0 clamp(10px, 3vw, 26px)",
-        border: "1px dashed var(--ny-border-strong)",
-        borderRadius: 8,
-        padding: "5px 10px",
-        fontFamily: "var(--ny-font-mono)",
-        fontSize: 11.5,
-        color: "var(--ny-text-muted)",
-      }}
+      className="mx-3 flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-dashed px-2.5 py-1 text-xs text-muted-foreground sm:mx-6"
     >
-      <span style={{ flex: 1, minWidth: 0 }}>
+      <span className="min-w-0 flex-1">
         {names} {handles.length > 1 ? "are" : "is"} not in #{slug} — nothing was dispatched.
       </span>
       <Button variant="ghost" size="sm" onClick={onManage}>
@@ -220,28 +209,15 @@ function NotMemberNote({
  */
 function ActionError({ message, onDismiss }: { message: string; onDismiss: () => void }) {
   return (
-    <div
-      role="alert"
-      style={{
-        flex: "none",
-        display: "flex",
-        alignItems: "center",
-        gap: 9,
-        margin: "0 clamp(10px, 3vw, 26px)",
-        padding: "9px 12px",
-        borderRadius: 10,
-        border: "1px solid var(--ny-danger-border)",
-        background: "var(--ny-danger-subtle)",
-        fontSize: 12.5,
-        color: "var(--ny-danger-text)",
-      }}
-    >
-      <CircleAlert size={15} strokeWidth={2} style={{ flex: "none" }} />
-      <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{message}</span>
-      <Button variant="ghost" size="sm" onClick={onDismiss}>
-        Dismiss
-      </Button>
-    </div>
+    <Alert variant="destructive" className="mx-3 w-auto shrink-0 sm:mx-6">
+      <HugeiconsIcon icon={AlertCircleIcon} />
+      <AlertDescription className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 wrap-anywhere">{message}</span>
+        <Button variant="ghost" size="sm" onClick={onDismiss}>
+          Dismiss
+        </Button>
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -260,37 +236,21 @@ function MissingChannel({
   onOpenSidebar?: () => void;
 }) {
   return (
-    <div
-      style={{
-        flex: 1,
-        display: "grid",
-        placeItems: "center",
-        padding: 24,
-        textAlign: "center",
-      }}
-    >
-      <div style={{ maxWidth: 420 }}>
-        <div style={{ fontSize: 15, fontWeight: 600 }}>
+    <div className="grid flex-1 place-items-center p-6 text-center">
+      <div className="max-w-md">
+        <div className="text-base font-semibold">
           {loading
             ? "Loading channel…"
             : error
               ? "Could not open this channel"
               : `#${slug} not found`}
         </div>
-        <div
-          style={{
-            marginTop: 6,
-            fontSize: 12.5,
-            color: "var(--ny-text-subtle)",
-            fontFamily: "var(--ny-font-mono)",
-            overflowWrap: "anywhere",
-          }}
-        >
+        <div className="mt-1.5 text-xs text-muted-foreground wrap-anywhere">
           {error ?? (loading ? "" : "It may have been archived, or the name may be misspelled.")}
         </div>
         {!loading && (
-          <div style={{ marginTop: 14, display: "flex", gap: 8, justifyContent: "center" }}>
-            <Button variant="secondary" size="sm" onClick={onRetry}>
+          <div className="mt-3.5 flex justify-center gap-2">
+            <Button variant="outline" size="sm" onClick={onRetry}>
               Retry
             </Button>
             {onOpenSidebar && (

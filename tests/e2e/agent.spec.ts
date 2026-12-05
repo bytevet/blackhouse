@@ -114,7 +114,7 @@ test.describe("Agent pane", () => {
       await page.getByRole("tab", { name: "Settings", exact: true }).click();
       await page.getByRole("button", { name: /^Destroy/ }).click();
 
-      const dialog = page.getByRole("dialog");
+      const dialog = page.getByRole("alertdialog");
       await expect(dialog).toBeVisible();
       await expect(dialog).toContainText(`Destroy @${agent.handle}?`);
       // The consequence is spelled out rather than implied.
@@ -228,7 +228,7 @@ test.describe("Destroy", () => {
         .first()
         .click();
 
-      const dialog = page.getByRole("dialog");
+      const dialog = page.getByRole("alertdialog");
       await expect(dialog).toBeVisible();
       // The title names the agent, so a mis-scoped click is visible rather than
       // silently destroying the wrong one.

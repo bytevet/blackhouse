@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
 import { TerminalPanel } from "@/components/terminal";
+import { toneClasses } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
 import type { AgentBlueprint, AgentDetail } from "./agent-data";
 
 /**
@@ -64,104 +66,62 @@ export function TerminalPane({
   }
 
   return (
-    <div
-      style={{
-        flex: 1,
-        minHeight: 0,
-        display: "flex",
-        flexDirection: "column",
-        padding: compact ? 0 : "16px 20px",
-      }}
-    >
+    <div className={cn("flex min-h-0 flex-1 flex-col", !compact && "px-5 py-4")}>
+      {/* Scoped `dark`: the terminal is dark in both themes, and its chrome with it. */}
       <div
         ref={frameRef}
-        style={{
-          flex: 1,
-          minHeight: 0,
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-          background: "var(--ny-ink-0)",
-          border: compact ? undefined : "1px solid var(--ny-ink-4)",
-          borderRadius: compact ? 0 : 12,
-        }}
+        className={cn(
+          "dark flex min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground",
+          !compact && "rounded-xl border",
+        )}
       >
         {!compact && (
-          <div
-            style={{
-              flex: "none",
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              padding: "9px 14px",
-              background: "var(--ny-ink-1)",
-              borderBottom: "1px solid var(--ny-ink-4)",
-            }}
-          >
-            <div style={{ display: "flex", gap: 7 }}>
+          <div className="flex flex-none items-center gap-2.5 border-b bg-card px-3.5 py-2">
+            <div className="flex gap-1.5">
               <button
                 type="button"
                 onClick={onStopClick}
                 aria-label="Stop agent"
                 title="Stop · ends the terminal session"
-                style={lightStyle("#ff5f57")}
+                className={cn(lightClass, toneClasses.danger.dot)}
               />
               <span
                 aria-hidden="true"
                 title="Minimize — unavailable"
-                style={{ ...lightStyle("#febc2e"), opacity: 0.32, cursor: "not-allowed" }}
+                className={cn(lightClass, toneClasses.warning.dot, "cursor-not-allowed opacity-30")}
               />
               <button
                 type="button"
                 onClick={toggleFullscreen}
                 aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen terminal"}
                 title={fullscreen ? "Exit fullscreen" : "Fullscreen"}
-                style={lightStyle("#28c840")}
+                className={cn(lightClass, toneClasses.success.dot)}
               />
             </div>
-            <span
-              style={{
-                fontFamily: "var(--ny-font-mono)",
-                fontSize: 12,
-                color: "var(--ny-ink-7)",
-                marginLeft: 6,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              }}
-            >
+            <span className="ml-1.5 truncate text-xs text-muted-foreground">
               {[shortContainerId(agent.containerId) ?? `agent-${agent.handle}`, blueprint?.cli]
                 .filter(Boolean)
                 .join(" · ")}
             </span>
             <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                fontFamily: "var(--ny-font-mono)",
-                fontSize: 11,
-                marginLeft: 4,
-                color: attached ? "#28c840" : "var(--ny-ink-6)",
-              }}
+              className={cn(
+                "ml-1 inline-flex items-center gap-1.5 text-xs",
+                attached ? toneClasses.success.text : toneClasses.neutral.text,
+              )}
             >
               <span
-                className="bh-pulse"
                 aria-hidden="true"
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: "50%",
-                  background: attached ? "#28c840" : "var(--ny-ink-5)",
-                  animation: attached ? "bhPulse 1.8s ease-in-out infinite" : undefined,
-                }}
+                className={cn(
+                  "size-1.5 rounded-full",
+                  attached ? cn(toneClasses.success.dot, "animate-pulse") : toneClasses.neutral.dot,
+                )}
               />
               {attached ? "attached" : "detached"}
             </span>
           </div>
         )}
 
-        <div style={{ flex: 1, minHeight: 0 }}>
+        <div className="min-h-0 flex-1">
           {/* Contract after the viewer port: `agentId` + `status`. */}
           <TerminalPanel agentId={agent.id} status={agent.status} onLinkClick={onLinkClick} />
         </div>
@@ -170,15 +130,5 @@ export function TerminalPane({
   );
 }
 
-function lightStyle(color: string): React.CSSProperties {
-  return {
-    width: 12,
-    height: 12,
-    borderRadius: "50%",
-    background: color,
-    border: "none",
-    padding: 0,
-    cursor: "pointer",
-    flex: "none",
-  };
-}
+const lightClass =
+  "size-3 flex-none cursor-pointer rounded-full border-0 p-0 outline-none focus-visible:ring-3 focus-visible:ring-ring/50";

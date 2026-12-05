@@ -1,5 +1,17 @@
 import { useState } from "react";
-import { Button, Checkbox, Dialog, Field, Input } from "@notyet.im/ui";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 
 /**
  * Create a channel. A channel carries project context — repo and branch — so
@@ -30,20 +42,62 @@ export function CreateChannelDialog({
     .replace(/[^a-z0-9-]/g, "");
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      title="Create a channel"
-      description="Channels organise a team and its agents around a piece of work."
-      size="sm"
-      footer={
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <Button variant="ghost" size="md" onClick={onClose}>
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Create a channel</DialogTitle>
+          <DialogDescription>
+            Channels organise a team and its agents around a piece of work.
+          </DialogDescription>
+        </DialogHeader>
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor="create-channel-name">Name</FieldLabel>
+            <InputGroup>
+              <InputGroupAddon>#</InputGroupAddon>
+              <InputGroupInput
+                id="create-channel-name"
+                value={slug}
+                onChange={(e) => setSlug(e.target.value)}
+                placeholder="payments-refactor"
+              />
+            </InputGroup>
+            <FieldDescription>lowercase, no spaces · use - to separate words</FieldDescription>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="create-channel-repo">Repo &amp; branch</FieldLabel>
+            <div className="flex items-center gap-2">
+              <Input
+                id="create-channel-repo"
+                value={repo}
+                onChange={(e) => setRepo(e.target.value)}
+                placeholder="acme/storefront"
+              />
+              <span className="text-muted-foreground">@</span>
+              <Input
+                aria-label="Branch"
+                value={branch}
+                onChange={(e) => setBranch(e.target.value)}
+                placeholder="main"
+              />
+            </div>
+          </Field>
+          <Field orientation="horizontal">
+            <Checkbox
+              id="create-channel-private"
+              checked={isPrivate}
+              onCheckedChange={(checked) => setIsPrivate(checked === true)}
+            />
+            <FieldLabel htmlFor="create-channel-private" className="font-normal">
+              Private — only invited members and agents
+            </FieldLabel>
+          </Field>
+        </FieldGroup>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
           <Button
-            variant="primary"
-            size="md"
             disabled={!normalised}
             onClick={() => {
               onCreate({ slug: normalised, repo: repo.trim(), branch: branch.trim(), isPrivate });
@@ -52,28 +106,8 @@ export function CreateChannelDialog({
           >
             Create channel
           </Button>
-        </div>
-      }
-    >
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        <Field label="Name" help="lowercase, no spaces · use - to separate words">
-          <Input value={slug} onChange={setSlug} placeholder="payments-refactor" prefix="#" />
-        </Field>
-        <Field label="Repo & branch">
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <Input value={repo} onChange={setRepo} placeholder="acme/storefront" />
-            <span style={{ color: "var(--ny-text-subtle)", fontFamily: "var(--ny-font-mono)" }}>
-              @
-            </span>
-            <Input value={branch} onChange={setBranch} placeholder="main" />
-          </div>
-        </Field>
-        <Checkbox
-          checked={isPrivate}
-          onChange={setIsPrivate}
-          label="Private — only invited members and agents"
-        />
-      </div>
+        </DialogFooter>
+      </DialogContent>
     </Dialog>
   );
 }

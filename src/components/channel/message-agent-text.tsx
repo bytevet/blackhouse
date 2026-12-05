@@ -1,3 +1,4 @@
+import { Badge } from "@/components/ui/badge";
 import { AgentAvatar } from "./agent-avatar";
 import { ArtifactCard } from "./artifact-card";
 import { clockTime } from "./format";
@@ -10,8 +11,8 @@ import type { AgentView, ArtifactView } from "./types";
  *
  * The `agent` badge next to the handle is not decoration. In a room where
  * humans and agents post side by side, "who said this" changes how much you
- * trust it, and the badge has to survive skimming: mono, bordered, always in
- * the same position relative to the handle.
+ * trust it, and the badge has to survive skimming: bordered, always in the
+ * same position relative to the handle.
  */
 export function MessageAgentText({
   agent,
@@ -25,46 +26,20 @@ export function MessageAgentText({
   artifact?: ArtifactView;
 }) {
   return (
-    <div style={{ display: "flex", gap: 12, padding: "12px 8px", borderRadius: 10 }}>
-      <AgentAvatar agent={agent} size={38} surface="var(--ny-bg)" emphasis />
-      <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-          <span
-            style={{
-              fontFamily: "var(--ny-font-mono)",
-              fontWeight: 700,
-              fontSize: 14,
-              color: "var(--ny-text)",
-            }}
-          >
-            @{agent.handle}
-          </span>
-          <span
-            style={{
-              fontSize: 10,
-              fontFamily: "var(--ny-font-mono)",
-              color: "var(--ny-accent-text)",
-              border: "1px solid var(--ny-accent-border)",
-              background: "var(--ny-accent-subtle)",
-              borderRadius: 5,
-              padding: "0 5px",
-            }}
-          >
+    <div className="flex gap-3 rounded-lg px-2 py-3">
+      <AgentAvatar agent={agent} size={38} emphasis />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <span className="text-sm font-bold text-foreground">@{agent.handle}</span>
+          <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
             agent
-          </span>
-          <time
-            dateTime={createdAt.toISOString()}
-            style={{
-              fontSize: 11,
-              color: "var(--ny-text-subtle)",
-              fontFamily: "var(--ny-font-mono)",
-            }}
-          >
+          </Badge>
+          <time dateTime={createdAt.toISOString()} className="text-xs text-muted-foreground">
             {clockTime(createdAt)}
           </time>
         </div>
 
-        <div style={{ marginTop: 5, overflowWrap: "anywhere" }}>
+        <div className="mt-1 text-sm wrap-anywhere">
           <Markdown source={body} />
         </div>
 

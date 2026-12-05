@@ -39,43 +39,40 @@ describe("one top bar, one height", () => {
   });
 
   it("takes the bar's height from the token rather than from padding", () => {
-    const rule = css().slice(css().indexOf(".bh-app-header {"));
-    expect(rule.slice(0, rule.indexOf("}"))).toContain("height: var(--bh-header-h)");
+    expect(read("src/components/app-header.tsx")).toContain("h-(--bh-header-h)");
   });
 
   it("gives the channel screen's two top blocks one shared height", () => {
     // These sit side by side, so a few pixels of difference shows up as a step
     // in the rule across the top of the screen rather than as a size anyone
     // would notice in isolation.
-    expect(read("src/components/channel/channel-header.tsx")).toContain(
-      'height: "var(--bh-topstrip-h)"',
-    );
-    expect(read("src/components/channel/channel-sidebar.tsx")).toContain(
-      'height: "var(--bh-topstrip-h)"',
-    );
+    expect(read("src/components/channel/channel-header.tsx")).toContain("h-(--bh-topstrip-h)");
+    expect(read("src/components/channel/channel-sidebar.tsx")).toContain("h-(--bh-topstrip-h)");
   });
 });
 
 describe("one rail, one width", () => {
   it("uses the token in both rails", () => {
-    expect(read("src/components/channel/channel-sidebar.tsx")).toContain(
-      'width: "var(--bh-rail-w)"',
-    );
-    const nav = css().slice(css().indexOf(".bh-settings-nav {"));
-    expect(css().slice(css().indexOf("@media (min-width: 768px)"))).toContain(
-      "width: var(--bh-rail-w)",
-    );
-    expect(nav).not.toMatch(/width:\s*230px/);
+    expect(read("src/components/channel/channel-sidebar.tsx")).toContain("w-(--bh-rail-w)");
+    const settings = read("src/layouts/settings-layout.tsx");
+    expect(settings).toContain("w-(--bh-rail-w)");
+    expect(settings).not.toMatch(/230px|w-\[230px\]/);
   });
 });
 
 describe("modal dialogs are centred", () => {
-  it("restores the margin Tailwind's preflight resets", () => {
-    // A native modal `<dialog>` centres via the UA stylesheet's `margin: auto`.
-    // Preflight sets `margin: 0` on `*`, which wins — and pinned every dialog
-    // in the app to the top-left corner until this rule was added.
-    const rule = css().slice(css().indexOf("dialog:modal"));
-    expect(rule.slice(0, rule.indexOf("}"))).toContain("margin: auto");
+  it("uses the shadcn Dialog rather than a bare native <dialog>", () => {
+    // A native modal `<dialog>` centres via the UA stylesheet's `margin: auto`,
+    // which Tailwind's preflight resets to 0 — that pinned every dialog to the
+    // top-left corner once. shadcn's Dialog positions itself, so a hand-rolled
+    // `<dialog>` creeping back would reintroduce the bug.
+    for (const file of [
+      "src/components/channel/create-channel-dialog.tsx",
+      "src/components/channel/members-dialog.tsx",
+      "src/components/agent/confirm-dialog.tsx",
+    ]) {
+      expect(read(file), file).not.toMatch(/<dialog\b/);
+    }
   });
 });
 

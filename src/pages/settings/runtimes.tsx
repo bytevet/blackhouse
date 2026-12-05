@@ -1,8 +1,19 @@
 import { useTranslation } from "react-i18next";
-import { Box, Server, ShieldAlert, ShieldCheck } from "lucide-react";
-import { Alert, Badge, Spinner, Text } from "@notyet.im/ui";
+import { HugeiconsIcon } from "@hugeicons/react";
+import {
+  PackageIcon,
+  ServerStack01Icon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
+} from "@hugeicons/core-free-icons";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { Spinner } from "@/components/ui/spinner";
 import { SettingsHeader } from "@/layouts/settings-layout";
 import { useRuntimes } from "@/hooks/use-runtimes";
+import { toneClasses } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
 
 /**
  * What this host can actually run.
@@ -17,172 +28,103 @@ import { useRuntimes } from "@/hooks/use-runtimes";
 export function RuntimesPage() {
   const { t } = useTranslation();
   const { data, tiers, loading, error } = useRuntimes();
+  const hostTone = data ? "success" : "danger";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <div className="flex flex-col gap-5">
       <SettingsHeader title={t("runtimes.title")} description={t("runtimes.description")} />
 
       {error && (
-        <Alert tone="danger" title={t("runtimes.detectFailed")}>
-          {error}
+        <Alert variant="destructive">
+          <AlertTitle>{t("runtimes.detectFailed")}</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
 
       {loading && !data ? (
-        <div style={{ display: "grid", placeItems: "center", padding: 40 }} aria-busy="true">
-          <Spinner label={t("common.loading")} />
+        <div className="grid place-items-center p-10" aria-busy="true">
+          <Spinner aria-label={t("common.loading")} />
         </div>
       ) : (
         <>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-              border: "1px solid var(--ny-border)",
-              borderRadius: 10,
-              background: "var(--ny-surface-sunken)",
-              padding: "12px 15px",
-              flexWrap: "wrap",
-            }}
-          >
-            <span
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: 9,
-                background: "var(--ny-surface)",
-                border: "1px solid var(--ny-border)",
-                display: "grid",
-                placeItems: "center",
-                color: "var(--ny-text-muted)",
-              }}
-            >
-              <Server size={17} strokeWidth={1.8} />
+          <Card size="sm" className="flex-row flex-wrap items-center gap-3 bg-muted/50 px-4">
+            <span className="grid size-9 place-items-center rounded-xl border border-border bg-background text-muted-foreground">
+              <HugeiconsIcon icon={ServerStack01Icon} className="size-4" />
             </span>
-            <div style={{ flex: "1 1 200px", minWidth: 0 }}>
-              <Text size="sm" weight="semibold">
-                {t("runtimes.host")}
-              </Text>
-              <Text as="div" size="xs" tone="subtle" mono style={{ marginTop: 2 }}>
+            <div className="min-w-0 flex-[1_1_200px]">
+              <div className="text-sm font-semibold">{t("runtimes.host")}</div>
+              <div className="mt-0.5 text-xs text-muted-foreground">
                 {t("runtimes.defaultRuntime", { name: data?.defaultRuntime ?? "—" })}
-              </Text>
+              </div>
             </div>
             <span
-              style={{
-                fontFamily: "var(--ny-font-mono)",
-                fontSize: 11,
-                color: data ? "var(--ny-success-text)" : "var(--ny-danger-text)",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-              }}
+              className={cn("inline-flex items-center gap-1.5 text-xs", toneClasses[hostTone].text)}
             >
-              <span
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: "50%",
-                  background: data ? "var(--ny-success)" : "var(--ny-danger)",
-                }}
-              />
+              <span className={cn("size-1.5 rounded-full", toneClasses[hostTone].dot)} />
               {data ? t("runtimes.online") : t("runtimes.offline")}
             </span>
-          </div>
+          </Card>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div className="flex flex-col gap-2.5">
             {tiers.map((rt) => (
-              <div
+              <Card
                 key={rt.id}
-                style={{
-                  display: "flex",
-                  gap: 12,
-                  alignItems: "flex-start",
-                  border: "1px solid var(--ny-border)",
-                  borderRadius: 10,
-                  padding: "12px 14px",
-                  background: "var(--ny-surface)",
-                  opacity: rt.available ? 1 : 0.72,
-                }}
+                size="sm"
+                className={cn("flex-row items-start gap-3 px-4", !rt.available && "opacity-70")}
               >
                 <span
-                  style={{
-                    width: 30,
-                    height: 30,
-                    flex: "none",
-                    borderRadius: 8,
-                    display: "grid",
-                    placeItems: "center",
-                    background: rt.available
-                      ? "var(--ny-success-subtle)"
-                      : "var(--ny-surface-sunken)",
-                    color: rt.available ? "var(--ny-success-text)" : "var(--ny-text-subtle)",
-                  }}
-                >
-                  {rt.available ? (
-                    rt.id === "runc" ? (
-                      <Box size={16} />
-                    ) : (
-                      <ShieldCheck size={16} />
-                    )
-                  ) : (
-                    <ShieldAlert size={16} />
+                  className={cn(
+                    "grid size-8 flex-none place-items-center rounded-lg",
+                    rt.available ? toneClasses.success.soft : "bg-muted text-muted-foreground",
                   )}
+                >
+                  <HugeiconsIcon
+                    icon={
+                      rt.available
+                        ? rt.id === "runc"
+                          ? PackageIcon
+                          : ShieldCheckIcon
+                        : ShieldAlertIcon
+                    }
+                    className="size-4"
+                  />
                 </span>
 
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span
-                      style={{
-                        fontFamily: "var(--ny-font-mono)",
-                        fontSize: 13,
-                        fontWeight: 600,
-                        color: rt.available ? "var(--ny-text)" : "var(--ny-text-muted)",
-                      }}
+                      className={cn(
+                        "text-sm font-semibold",
+                        rt.available ? "text-foreground" : "text-muted-foreground",
+                      )}
                     >
                       {rt.name}
                     </span>
-                    <Badge tone={rt.available ? "success" : "neutral"} variant="outline" size="sm">
+                    <Badge
+                      variant="outline"
+                      className={toneClasses[rt.available ? "success" : "neutral"].soft}
+                    >
                       {t(rt.available ? "runtimes.available" : "runtimes.unavailable")}
                     </Badge>
                     {rt.detectedAs && rt.detectedAs !== rt.id && (
-                      <Badge tone="info" variant="outline" size="sm">
+                      <Badge variant="outline" className={toneClasses.info.soft}>
                         {rt.detectedAs}
                       </Badge>
                     )}
                   </div>
-                  <Text as="div" size="xs" tone="subtle" style={{ marginTop: 3 }}>
-                    {t(rt.noteKey)}
-                  </Text>
+                  <div className="mt-1 text-xs text-muted-foreground">{t(rt.noteKey)}</div>
                 </div>
 
-                {rt.isDefault && (
-                  <Badge tone="accent" variant="outline" size="sm">
-                    {t("runtimes.default")}
-                  </Badge>
-                )}
-              </div>
+                {rt.isDefault && <Badge variant="secondary">{t("runtimes.default")}</Badge>}
+              </Card>
             ))}
           </div>
 
           {/* The daemon's own answer, unedited. If our matcher and this list
               disagree, the operator can see it rather than trusting us. */}
           <div>
-            <Text as="div" size="xs" tone="subtle" style={{ marginBottom: 6 }}>
-              {t("runtimes.rawHeading")}
-            </Text>
-            <div
-              style={{
-                fontFamily: "var(--ny-font-mono)",
-                fontSize: 11.5,
-                color: "var(--ny-text-muted)",
-                border: "1px solid var(--ny-border)",
-                borderRadius: 8,
-                background: "var(--ny-surface-sunken)",
-                padding: "8px 11px",
-                overflowX: "auto",
-              }}
-            >
+            <div className="mb-1.5 text-xs text-muted-foreground">{t("runtimes.rawHeading")}</div>
+            <div className="overflow-x-auto rounded-xl border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
               {data && data.runtimes.length > 0 ? data.runtimes.join("  ·  ") : "—"}
             </div>
           </div>

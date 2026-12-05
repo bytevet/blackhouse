@@ -1,10 +1,11 @@
-import { toneTextVar } from "@/lib/agent-status";
+import { toneClasses } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
 import type { ToolCallView } from "./types";
 
 /**
  * One tool call inside an expanded turn, as `glyph · verb · target · meta`.
  *
- * Four aligned columns in one monospace grid, so twenty of them read as a
+ * Four aligned columns in one monospace list, so twenty of them read as a
  * *list of actions* you can scan down rather than twenty sentences you have to
  * read. Only the glyph carries colour; colouring the whole row would make a
  * turn compete with the prose reply above it.
@@ -14,53 +15,15 @@ import type { ToolCallView } from "./types";
  */
 export function ToolCallRow({ call }: { call: ToolCallView }) {
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 9,
-        padding: "5px 2px",
-        color: "var(--ny-text-muted)",
-      }}
-    >
-      <span
-        aria-hidden
-        style={{
-          width: 14,
-          flex: "none",
-          textAlign: "center",
-          fontSize: 12,
-          color: toneTextVar(call.tone),
-        }}
-      >
+    <div className="flex items-center gap-2 py-1 text-xs text-muted-foreground">
+      <span aria-hidden className={cn("w-4 shrink-0 text-center", toneClasses[call.tone].text)}>
         {call.glyph}
       </span>
-      <span style={{ minWidth: 44, flex: "none", color: "var(--ny-text-subtle)" }}>
-        {call.verb}
-      </span>
-      <span
-        style={{
-          color: "var(--ny-text)",
-          minWidth: 0,
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-        }}
-        title={call.target}
-      >
+      <span className="min-w-11 shrink-0">{call.verb}</span>
+      <span className="min-w-0 truncate text-foreground/80" title={call.target}>
         {call.target}
       </span>
-      <span
-        style={{
-          marginLeft: "auto",
-          flex: "none",
-          paddingLeft: 8,
-          color: "var(--ny-text-subtle)",
-          fontSize: 11,
-        }}
-      >
-        {call.meta}
-      </span>
+      <span className="ml-auto shrink-0 pl-2">{call.meta}</span>
     </div>
   );
 }

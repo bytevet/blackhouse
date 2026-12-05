@@ -1,4 +1,5 @@
-import { agentActivityConfig, agentStatusConfig, toneVar } from "@/lib/agent-status";
+import { agentActivityConfig, agentStatusConfig, toneClasses } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
 import { initials } from "./format";
 import type { AgentView } from "./types";
 
@@ -7,14 +8,15 @@ interface AgentAvatarProps {
   /** Edge length in px. 22 in a turn summary, 30 in the roster, 38 in the transcript. */
   size?: number;
   /**
-   * Background of the surface the avatar sits on. The process dot is punched
-   * out of the avatar with a border in this colour, so it reads as a hole
-   * rather than a floating circle.
+   * Tailwind ring-colour class matching the surface the avatar sits on (e.g.
+   * `ring-sidebar`, `ring-popover`). The process dot is punched out of the
+   * avatar with a ring in this colour, so it reads as a hole rather than a
+   * floating circle.
    */
   surface?: string;
   /** Suppress the process dot where the container state is not the point. */
   showStatus?: boolean;
-  /** Agents that authored a message get the accent border, per the design. */
+  /** Agents that authored a message get the primary border. */
   emphasis?: boolean;
 }
 
@@ -32,47 +34,31 @@ interface AgentAvatarProps {
 export function AgentAvatar({
   agent,
   size = 30,
-  surface = "var(--ny-surface-sunken)",
+  surface = "ring-background",
   showStatus = true,
   emphasis = false,
 }: AgentAvatarProps) {
   const status = agentStatusConfig[agent.status];
   const activity = agentActivityConfig[agent.activity];
-  const dotSize = size <= 26 ? 8 : 10;
-  const offset = size <= 26 ? -1 : -2;
+  const small = size <= 26;
 
   return (
     <span
-      style={{
-        position: "relative",
-        flex: "none",
-        display: "inline-block",
-        width: size,
-        height: size,
-      }}
+      className="relative inline-block flex-none"
+      style={{ width: size, height: size }}
       title={`${agent.status} container · ${agent.activity}`}
     >
       <span
-        style={{
-          display: "grid",
-          placeItems: "center",
-          width: size,
-          height: size,
-          borderRadius: Math.max(6, Math.round(size * 0.26)),
-          background: "var(--ny-surface-raised)",
-          border: `1px solid ${emphasis ? "var(--ny-accent-border)" : "var(--ny-border-strong)"}`,
-          color: emphasis ? "var(--ny-accent-text)" : "var(--ny-text)",
-          fontFamily: "var(--ny-font-mono)",
-          fontWeight: 700,
-          fontSize: Math.max(9, Math.round(size * 0.36)),
-          letterSpacing: "-0.02em",
+        className={cn(
+          "grid size-full place-items-center border bg-muted font-bold tracking-tight",
+          emphasis ? "border-primary text-primary" : "border-border text-foreground",
           // The ring is the *activity* signal, in the activity tone.
-          ...(activity.ring
-            ? {
-                ["--bh-ring-color" as string]: toneVar(activity.tone),
-                animation: "bhRing 1.8s ease-out infinite",
-              }
-            : null),
+          activity.ring && cn("ring-2 animate-pulse", toneClasses[activity.tone].ring),
+        )}
+        // Radius and glyph scale with the `size` prop.
+        style={{
+          borderRadius: Math.max(6, Math.round(size * 0.26)),
+          fontSize: Math.max(9, Math.round(size * 0.36)),
         }}
       >
         {initials(agent.displayName || agent.handle)}
@@ -80,17 +66,13 @@ export function AgentAvatar({
       {showStatus && (
         <span
           aria-hidden
-          style={{
-            position: "absolute",
-            right: offset,
-            bottom: offset,
-            width: dotSize,
-            height: dotSize,
-            borderRadius: "50%",
-            background: toneVar(status.tone),
-            border: `2px solid ${surface}`,
-            animation: status.pulse ? "bhPulse 1.6s ease-in-out infinite" : undefined,
-          }}
+          className={cn(
+            "absolute rounded-full ring-2",
+            small ? "-right-px -bottom-px size-2" : "-right-0.5 -bottom-0.5 size-2.5",
+            surface,
+            toneClasses[status.tone].dot,
+            status.pulse && "animate-pulse",
+          )}
         />
       )}
     </span>
@@ -101,18 +83,12 @@ export function AgentAvatar({
 export function UserAvatar({ name, size = 38 }: { name: string; size?: number }) {
   return (
     <span
-      style={{
-        display: "grid",
-        placeItems: "center",
-        flex: "none",
-        width: size,
-        height: size,
-        borderRadius: "50%",
-        background: "var(--ny-info-subtle)",
-        color: "var(--ny-info-text)",
-        fontSize: Math.max(10, Math.round(size * 0.34)),
-        fontWeight: 700,
-      }}
+      className={cn(
+        "grid flex-none place-items-center rounded-full border font-bold",
+        toneClasses.info.soft,
+      )}
+      // Sized from the prop.
+      style={{ width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.34)) }}
     >
       {initials(name)}
     </span>

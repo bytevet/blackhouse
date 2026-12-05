@@ -23,8 +23,8 @@ channel UI → `@mention` injects into the live TUI → sidecar streams the tran
 > **Status: implemented, and verified on a real gVisor host.** Verification steps 2–7 all pass against a
 > live Docker daemon — see "Verified on a real host" near the end, including the four bugs that only a
 > live run could surface and the one DNS limitation that remains open by design rather than by oversight.
-> The design-system question referenced further down was settled in favour of NotYet UI and is no longer
-> open.
+> The design-system question referenced further down was first settled in favour of NotYet UI; that has
+> since been **reversed** — the UI now runs on shadcn/ui (Base UI) with Tailwind. See `CLAUDE.md`.
 
 ## Decisions (settled in the interview)
 
@@ -59,7 +59,10 @@ Delivered as a Design Compiler prototype: `Channel View`, `Agent Detail`, `Dispa
 `Create Blueprint`, `Settings`, `Login`. It is more complete than the brief asked for, and it settles the
 transcript hierarchy that was the hard open question.
 
-### Design system: shadcn is removed, NotYet UI adopted (decided)
+### Design system: shadcn is removed, NotYet UI adopted (decided — later superseded)
+
+> Superseded: the UI was migrated back to shadcn/ui on Base UI (`shadcn init --base base`), and
+> `@notyet.im/ui` was removed. The section below is kept as the record of the earlier decision.
 
 The prototype is built on **NotYet UI**, and the decision is to go with it wholesale rather than port the design
 onto shadcn.
@@ -463,6 +466,10 @@ Two ingest paths, one event schema, one endpoint:
   Timing constants live in a **per-adapter profile**, not as global constants — tune empirically.
 - **BYO contract** — `agent/sidecar/adapters/CONTRACT.md`: implement `start(ctx)` emitting the event union,
   or emit nothing and inherit server-side PTY-scrape for free.
+
+> Superseded (Phase 2, CLI parity): the skill scripts below were replaced by one MCP server,
+> `agent/sidecar/mcp.mjs`, registered in all three CLIs by `agent/sidecar/setup.mjs`; `pty-scrape.ts`
+> was never wired and was deleted in favour of `server/agents/activity.ts`.
 
 Rewrite `agent/skills/blackhouse/`: drop `send-msg.sh`, `check-inbox.sh`, `list-sessions.sh`. Add `post.sh`
 (post to a channel), `mention.sh` (request a dispatch — creates a pending card, does **not** dispatch), and

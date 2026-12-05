@@ -1,5 +1,6 @@
 import type { EgressPolicy, SandboxRuntime } from "@/db/schema";
 import type { AgentDetail, RuntimeAvailability } from "./agent-data";
+import type { StatusTone } from "@/lib/agent-status";
 
 /**
  * Pure descriptors for the three facts the agent header has to state
@@ -11,8 +12,11 @@ import type { AgentDetail, RuntimeAvailability } from "./agent-data";
  * somewhere a reviewer can find them.
  */
 
-/** `Badge`'s tone vocabulary from `@notyet.im/ui`. */
-export type BadgeTone = "neutral" | "accent" | "success" | "warning" | "danger" | "info";
+/**
+ * The tone a fact is shown in. The same vocabulary as agent status, so the
+ * colour comes from `toneClasses` — the one tone → colour mapping.
+ */
+export type BadgeTone = StatusTone;
 
 // ---------------------------------------------------------------------------
 // Sandbox runtime
@@ -104,7 +108,7 @@ export function describeRuntime(
     }
     return {
       label: usedLabel,
-      tone: used === "runsc" ? "info" : "accent",
+      tone: "info",
       fellBack: false,
       pending: false,
       requestedLabel,
@@ -115,7 +119,7 @@ export function describeRuntime(
   if (used === requestedKey) {
     return {
       label: usedLabel,
-      tone: used === "runsc" ? "info" : used === "kata" ? "accent" : "neutral",
+      tone: used === "runsc" || used === "kata" ? "info" : "neutral",
       fellBack: false,
       pending: false,
       requestedLabel,

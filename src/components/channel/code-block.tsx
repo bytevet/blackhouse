@@ -7,8 +7,8 @@ import { useAppTheme } from "@/components/theme-provider";
  * A fenced code block from an agent's prose reply.
  *
  * Highlighting goes through `codeToTokensBase` rather than `codeToHtml` so we
- * render React nodes and keep the container on `--ny-*` tokens — Shiki's own
- * `<pre>` carries a hard-coded background that would punch a GitHub-coloured
+ * render React nodes and keep the container on the theme's own tokens — Shiki's
+ * own `<pre>` carries a hard-coded background that would punch a GitHub-coloured
  * hole in both themes. Only the token colours come from the highlighter.
  *
  * Unhighlighted plain text is the first paint and the permanent fallback:
@@ -46,21 +46,7 @@ export function CodeBlock({ code, lang }: { code: string; lang?: string }) {
   }, [code, lang, theme]);
 
   return (
-    <pre
-      className="bh-scroll"
-      style={{
-        margin: 0,
-        fontFamily: "var(--ny-font-mono)",
-        fontSize: 12.5,
-        lineHeight: 1.6,
-        background: "var(--ny-surface-sunken)",
-        border: "1px solid var(--ny-border)",
-        borderRadius: 9,
-        padding: "12px 14px",
-        overflowX: "auto",
-        color: "var(--ny-text)",
-      }}
-    >
+    <pre className="m-0 overflow-x-auto rounded-lg border bg-muted/50 px-3.5 py-3 text-xs leading-relaxed text-foreground">
       <code>
         {lines
           ? lines.map((line, i) => (

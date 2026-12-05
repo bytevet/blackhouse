@@ -1,22 +1,45 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
+import { HugeiconsIcon } from "@hugeicons/react";
 import {
-  Check,
-  Database,
-  FileSearch,
-  Globe,
-  GitBranch,
-  GitPullRequest,
-  ShieldCheck,
-  ShieldOff,
-  SquareDashed,
-} from "lucide-react";
-import { Alert, Button, Dialog, Field, Input, Spinner, Text } from "@notyet.im/ui";
+  Cancel01Icon,
+  DatabaseIcon,
+  FileSearchIcon,
+  GitBranchIcon,
+  GitPullRequestIcon,
+  Globe02Icon,
+  ShieldCheckIcon,
+  ShieldOffIcon,
+  SquareDashedIcon,
+  Tick02Icon,
+} from "@hugeicons/core-free-icons";
 import { z } from "zod";
 import { client, unwrap } from "@/lib/api";
 import { useResource } from "@/hooks/use-resource";
 import { useRuntimes } from "@/hooks/use-runtimes";
+import { toneClasses } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  InputGroupText,
+} from "@/components/ui/input-group";
+import { Spinner } from "@/components/ui/spinner";
 
 interface BlueprintRow {
   id: string;
@@ -34,13 +57,13 @@ type EgressPolicy = "allowlist" | "open" | "none";
 function blueprintIcon(cli: string) {
   switch (cli) {
     case "claude-code":
-      return <FileSearch size={19} strokeWidth={1.8} />;
+      return FileSearchIcon;
     case "codex":
-      return <GitPullRequest size={19} strokeWidth={1.8} />;
+      return GitPullRequestIcon;
     case "antigravity":
-      return <Database size={19} strokeWidth={1.8} />;
+      return DatabaseIcon;
     default:
-      return <SquareDashed size={19} strokeWidth={1.8} />;
+      return SquareDashedIcon;
   }
 }
 
@@ -52,14 +75,10 @@ const handleSchema = z
   // the unique index and this field must agree on what a handle looks like.
   .regex(/^[a-z0-9][a-z0-9_-]*$/);
 
-const metaChip = {
-  fontFamily: "var(--ny-font-mono)",
-  fontSize: 10.5,
-  color: "var(--ny-text-subtle)",
-  border: "1px solid var(--ny-border)",
-  borderRadius: 5,
-  padding: "1px 6px",
-};
+/** Shared look for the selectable option cards (blueprint, runtime, egress). */
+const optionCard =
+  "flex rounded-2xl border bg-card text-left transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-card";
+const optionCardSelected = "border-primary bg-primary/5 hover:bg-primary/5";
 
 /**
  * Two-step wizard: pick a blueprint, then configure the instance.
@@ -156,118 +175,82 @@ export function CreateAgentPage() {
 
   const stepDot = (n: number, active: boolean) => (
     <span
-      style={{
-        width: 22,
-        height: 22,
-        flex: "none",
-        borderRadius: "50%",
-        display: "grid",
-        placeItems: "center",
-        fontFamily: "var(--ny-font-mono)",
-        fontSize: 11,
-        fontWeight: 700,
-        background: active ? "var(--ny-accent)" : "var(--ny-surface-active)",
-        color: active ? "var(--ny-text-on-accent)" : "var(--ny-text-subtle)",
-      }}
+      className={cn(
+        "grid size-6 flex-none place-items-center rounded-full text-xs font-semibold",
+        active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
+      )}
     >
       {n}
     </span>
   );
 
-  const footer = (
-    <div style={{ display: "flex", alignItems: "center", gap: 10, width: "100%" }}>
-      {step === 2 && (
-        <Button variant="ghost" onClick={() => setStep(1)}>
-          {t("common.back")}
-        </Button>
-      )}
-      <span style={{ marginLeft: "auto" }} />
-      <Button variant="ghost" onClick={close}>
-        {t("common.cancel")}
-      </Button>
-      {step === 1 ? (
-        <Button variant="primary" disabled={!blueprintId} onClick={() => setStep(2)}>
-          {t("createAgent.continue")}
-        </Button>
-      ) : (
-        <Button variant="primary" loading={submitting} onClick={() => void submit()}>
-          {t("createAgent.create")}
-        </Button>
-      )}
-    </div>
-  );
-
   return (
-    <Dialog
-      open
-      onClose={close}
-      size="lg"
-      title={t("createAgent.title")}
-      description={selected ? selected.name : t("createAgent.pickBlueprintHint")}
-      closeLabel={t("common.cancel")}
-      footer={footer}
-    >
-      <div>
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 18 }}>
+    <Dialog open onOpenChange={(open) => !open && close()}>
+      <DialogContent className="max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{t("createAgent.title")}</DialogTitle>
+          <DialogDescription>
+            {selected ? selected.name : t("createAgent.pickBlueprintHint")}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="-mx-6 flex flex-col gap-4 overflow-y-auto px-6">
+          <div className="flex items-center gap-2.5">
             <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                color: step === 1 ? "var(--ny-text)" : "var(--ny-text-muted)",
-              }}
+              className={cn(
+                "flex items-center gap-2 text-sm font-medium",
+                step === 1 ? "text-foreground" : "text-muted-foreground",
+              )}
             >
               {stepDot(1, true)}
-              <span style={{ fontSize: 12.5, fontWeight: 600 }}>{t("createAgent.step1")}</span>
+              {t("createAgent.step1")}
             </div>
-            <div style={{ flex: 1, height: 1, background: "var(--ny-border)" }} />
+            <div className="h-px flex-1 bg-border" />
             <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                color: step === 2 ? "var(--ny-text)" : "var(--ny-text-subtle)",
-              }}
+              className={cn(
+                "flex items-center gap-2 text-sm font-medium",
+                step === 2 ? "text-foreground" : "text-muted-foreground",
+              )}
             >
               {stepDot(2, step === 2)}
-              <span style={{ fontSize: 12.5, fontWeight: 600 }}>{t("createAgent.step2")}</span>
+              {t("createAgent.step2")}
             </div>
           </div>
-        </div>
 
-        <div>
           {submitError && (
-            <div style={{ marginBottom: 16 }}>
-              <Alert
-                tone="danger"
-                title={t("createAgent.failed")}
-                onDismiss={() => setSubmitError(null)}
-              >
-                {submitError}
-              </Alert>
-            </div>
+            <Alert variant="destructive">
+              <AlertTitle>{t("createAgent.failed")}</AlertTitle>
+              <AlertDescription>{submitError}</AlertDescription>
+              <AlertAction>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={t("common.close")}
+                  onClick={() => setSubmitError(null)}
+                >
+                  <HugeiconsIcon icon={Cancel01Icon} />
+                </Button>
+              </AlertAction>
+            </Alert>
           )}
 
           {step === 1 ? (
             <>
-              <Text as="p" size="sm" tone="muted" style={{ marginBottom: 14, lineHeight: 1.5 }}>
+              <p className="text-sm leading-relaxed text-muted-foreground">
                 {t("createAgent.blueprintBlurb")}
-              </Text>
+              </p>
 
               {blueprints.loading && !blueprints.data ? (
-                <div
-                  style={{ display: "grid", placeItems: "center", padding: 40 }}
-                  aria-busy="true"
-                >
-                  <Spinner label={t("common.loading")} />
+                <div className="grid place-items-center p-10" aria-busy="true">
+                  <Spinner aria-label={t("common.loading")} className="size-5" />
                 </div>
               ) : (blueprints.data ?? []).length === 0 ? (
-                <Alert tone="warning" title={t("createAgent.noBlueprints")}>
-                  {t("createAgent.noBlueprintsBody")}
+                <Alert className={toneClasses.warning.soft}>
+                  <AlertTitle>{t("createAgent.noBlueprints")}</AlertTitle>
+                  <AlertDescription>{t("createAgent.noBlueprintsBody")}</AlertDescription>
                 </Alert>
               ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                <div className="flex flex-col gap-2.5">
                   {(blueprints.data ?? []).map((bp) => {
                     const sel = bp.id === blueprintId;
                     return (
@@ -276,92 +259,44 @@ export function CreateAgentPage() {
                         type="button"
                         aria-pressed={sel}
                         onClick={() => setBlueprintId(bp.id)}
-                        style={{
-                          display: "flex",
-                          gap: 13,
-                          alignItems: "flex-start",
-                          textAlign: "left",
-                          padding: "13px 14px",
-                          borderRadius: 12,
-                          cursor: "pointer",
-                          border: `1px solid ${sel ? "var(--ny-accent)" : "var(--ny-border)"}`,
-                          background: sel ? "var(--ny-accent-subtle)" : "var(--ny-surface)",
-                          color: "var(--ny-text)",
-                          fontFamily: "var(--ny-font-sans)",
-                        }}
+                        className={cn(
+                          optionCard,
+                          "items-start gap-3 p-3.5",
+                          sel && optionCardSelected,
+                        )}
                       >
-                        <span
-                          style={{
-                            width: 38,
-                            height: 38,
-                            flex: "none",
-                            borderRadius: 10,
-                            display: "grid",
-                            placeItems: "center",
-                            background: "var(--ny-surface-sunken)",
-                            border: "1px solid var(--ny-border)",
-                            color: "var(--ny-text-muted)",
-                          }}
-                        >
-                          {blueprintIcon(bp.cli)}
+                        <span className="grid size-10 flex-none place-items-center rounded-xl border bg-muted text-muted-foreground">
+                          <HugeiconsIcon icon={blueprintIcon(bp.cli)} className="size-5" />
                         </span>
-                        <span style={{ flex: 1, minWidth: 0 }}>
-                          <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <span
-                              style={{
-                                fontFamily: "var(--ny-font-mono)",
-                                fontSize: 13.5,
-                                fontWeight: 700,
-                              }}
-                            >
-                              {bp.name}
-                            </span>
-                            <span
-                              style={{
-                                fontFamily: "var(--ny-font-mono)",
-                                fontSize: 10,
-                                textTransform: "uppercase",
-                                letterSpacing: ".04em",
-                                color: "var(--ny-info-text)",
-                                background: "var(--ny-info-subtle)",
-                                border: "1px solid var(--ny-info-border)",
-                                borderRadius: 5,
-                                padding: "1px 6px",
-                              }}
-                            >
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold">{bp.name}</span>
+                            <Badge variant="outline" className={toneClasses.info.soft}>
                               {bp.cli}
-                            </span>
+                            </Badge>
                           </span>
-                          <span
-                            style={{
-                              display: "block",
-                              fontSize: 12,
-                              color: "var(--ny-text-subtle)",
-                              marginTop: 3,
-                            }}
-                          >
+                          <span className="mt-1 block text-xs text-muted-foreground">
                             {bp.description ?? t("createAgent.noDescription")}
                           </span>
-                          <span style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-                            <span style={metaChip}>{bp.image ?? t("createAgent.builtImage")}</span>
-                            <span style={metaChip}>sandbox {bp.sandboxRuntime}</span>
-                            <span style={metaChip}>egress {bp.egressPolicy}</span>
+                          <span className="mt-2 flex flex-wrap gap-1.5">
+                            <Badge variant="outline" className="text-muted-foreground">
+                              {bp.image ?? t("createAgent.builtImage")}
+                            </Badge>
+                            <Badge variant="outline" className="text-muted-foreground">
+                              sandbox {bp.sandboxRuntime}
+                            </Badge>
+                            <Badge variant="outline" className="text-muted-foreground">
+                              egress {bp.egressPolicy}
+                            </Badge>
                           </span>
                         </span>
                         <span
-                          style={{
-                            width: 22,
-                            height: 22,
-                            flex: "none",
-                            borderRadius: "50%",
-                            display: "grid",
-                            placeItems: "center",
-                            color: "var(--ny-text-on-accent)",
-                            background: "var(--ny-accent)",
-                            opacity: sel ? 1 : 0,
-                          }}
+                          className={cn(
+                            "grid size-6 flex-none place-items-center rounded-full bg-primary text-primary-foreground",
+                            !sel && "invisible",
+                          )}
                         >
-                          <Check size={13} strokeWidth={3} />
+                          <HugeiconsIcon icon={Tick02Icon} className="size-3.5" />
                         </span>
                       </button>
                     );
@@ -370,43 +305,73 @@ export function CreateAgentPage() {
               )}
             </>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-              <div className="bh-form-pair">
-                <Field label={t("createAgent.handle")} error={errors.handle} required>
-                  <Input
-                    value={handle}
-                    onChange={(v) => setHandle(v.toLowerCase())}
-                    prefix={<span style={{ color: "var(--ny-accent-text)" }}>@</span>}
-                    placeholder="scout"
-                    autoComplete="off"
-                  />
+            <div className="flex flex-col gap-5">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field data-invalid={!!errors.handle || undefined}>
+                  <FieldLabel htmlFor="create-agent-handle">{t("createAgent.handle")}</FieldLabel>
+                  <InputGroup>
+                    <InputGroupAddon>
+                      <InputGroupText className="text-primary">@</InputGroupText>
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      id="create-agent-handle"
+                      value={handle}
+                      onChange={(e) => setHandle(e.target.value.toLowerCase())}
+                      placeholder="scout"
+                      autoComplete="off"
+                      required
+                      aria-invalid={!!errors.handle || undefined}
+                    />
+                  </InputGroup>
+                  {errors.handle && <FieldError>{errors.handle}</FieldError>}
                 </Field>
-                <Field label={t("createAgent.displayName")} error={errors.displayName} required>
+                <Field data-invalid={!!errors.displayName || undefined}>
+                  <FieldLabel htmlFor="create-agent-display-name">
+                    {t("createAgent.displayName")}
+                  </FieldLabel>
                   <Input
+                    id="create-agent-display-name"
                     value={displayName}
-                    onChange={setDisplayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
                     placeholder="Scout"
                     autoComplete="off"
+                    required
+                    aria-invalid={!!errors.displayName || undefined}
                   />
+                  {errors.displayName && <FieldError>{errors.displayName}</FieldError>}
                 </Field>
               </div>
 
-              <div className="bh-form-pair">
-                <Field
-                  label={t("createAgent.repo")}
-                  help={t("createAgent.repoHelp")}
-                  error={errors.gitRepoUrl}
-                >
-                  <Input
-                    value={gitRepoUrl}
-                    onChange={setGitRepoUrl}
-                    placeholder="https://github.com/acme/storefront"
-                    prefix={<GitBranch size={14} />}
-                    autoComplete="off"
-                  />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field data-invalid={!!errors.gitRepoUrl || undefined}>
+                  <FieldLabel htmlFor="create-agent-repo">{t("createAgent.repo")}</FieldLabel>
+                  <InputGroup>
+                    <InputGroupAddon>
+                      <HugeiconsIcon icon={GitBranchIcon} />
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      id="create-agent-repo"
+                      value={gitRepoUrl}
+                      onChange={(e) => setGitRepoUrl(e.target.value)}
+                      placeholder="https://github.com/acme/storefront"
+                      autoComplete="off"
+                      aria-invalid={!!errors.gitRepoUrl || undefined}
+                    />
+                  </InputGroup>
+                  {errors.gitRepoUrl ? (
+                    <FieldError>{errors.gitRepoUrl}</FieldError>
+                  ) : (
+                    <FieldDescription>{t("createAgent.repoHelp")}</FieldDescription>
+                  )}
                 </Field>
-                <Field label={t("createAgent.branch")}>
-                  <Input value={gitBranch} onChange={setGitBranch} placeholder="main" />
+                <Field>
+                  <FieldLabel htmlFor="create-agent-branch">{t("createAgent.branch")}</FieldLabel>
+                  <Input
+                    id="create-agent-branch"
+                    value={gitBranch}
+                    onChange={(e) => setGitBranch(e.target.value)}
+                    placeholder="main"
+                  />
                 </Field>
               </div>
 
@@ -414,26 +379,22 @@ export function CreateAgentPage() {
                   unselectable rather than being hidden: silently omitting
                   gVisor on a macOS host would let someone believe they had
                   isolation they never asked for and never got. */}
-              <div>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    marginBottom: 8,
-                    gap: 8,
-                  }}
-                >
-                  <Text size="xs" weight="semibold" tone="muted">
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span id="create-agent-runtime" className="text-sm font-medium">
                     {t("createAgent.sandboxRuntime")}
-                  </Text>
-                  <Text size="xs" tone="subtle" mono>
+                  </span>
+                  <span className="text-xs text-muted-foreground">
                     {availability.data
                       ? t("createAgent.detectedOnHost")
                       : t("createAgent.detecting")}
-                  </Text>
+                  </span>
                 </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <div
+                  role="radiogroup"
+                  aria-labelledby="create-agent-runtime"
+                  className="flex flex-col gap-2"
+                >
                   {runtimes.map((rt) => {
                     const sel = effectiveRuntime === rt.id && rt.available;
                     return (
@@ -444,85 +405,38 @@ export function CreateAgentPage() {
                         aria-checked={sel}
                         disabled={!rt.available}
                         onClick={() => rt.available && setRuntime(rt.id)}
-                        style={{
-                          display: "flex",
-                          gap: 12,
-                          alignItems: "flex-start",
-                          textAlign: "left",
-                          padding: "11px 13px",
-                          borderRadius: 10,
-                          cursor: rt.available ? "pointer" : "not-allowed",
-                          opacity: rt.available ? 1 : 0.72,
-                          border: `1px solid ${sel ? "var(--ny-accent)" : "var(--ny-border)"}`,
-                          background: sel ? "var(--ny-accent-subtle)" : "var(--ny-surface)",
-                          color: "var(--ny-text)",
-                          fontFamily: "var(--ny-font-sans)",
-                        }}
+                        className={cn(
+                          optionCard,
+                          "items-start gap-3 p-3",
+                          sel && optionCardSelected,
+                        )}
                       >
                         <span
-                          style={{
-                            width: 18,
-                            height: 18,
-                            flex: "none",
-                            marginTop: 1,
-                            borderRadius: "50%",
-                            display: "grid",
-                            placeItems: "center",
-                            border: `2px solid ${sel ? "var(--ny-accent)" : "var(--ny-border-strong)"}`,
-                            background: sel ? "var(--ny-accent)" : "transparent",
-                          }}
-                        >
-                          {sel && (
-                            <span
-                              style={{
-                                width: 8,
-                                height: 8,
-                                borderRadius: "50%",
-                                background: "var(--ny-text-on-accent)",
-                              }}
-                            />
+                          className={cn(
+                            "mt-0.5 grid size-4 flex-none place-items-center rounded-full border-2",
+                            sel ? "border-primary bg-primary" : "border-input",
                           )}
+                        >
+                          {sel && <span className="size-1.5 rounded-full bg-primary-foreground" />}
                         </span>
-                        <span style={{ flex: 1, minWidth: 0 }}>
-                          <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-center gap-2">
                             <span
-                              style={{
-                                fontFamily: "var(--ny-font-mono)",
-                                fontSize: 13,
-                                fontWeight: 600,
-                                color: rt.available ? "var(--ny-text)" : "var(--ny-text-muted)",
-                              }}
+                              className={cn(
+                                "font-medium",
+                                !rt.available && "text-muted-foreground",
+                              )}
                             >
                               {rt.name}
                             </span>
-                            <span
-                              style={{
-                                fontFamily: "var(--ny-font-mono)",
-                                fontSize: 9.5,
-                                textTransform: "uppercase",
-                                letterSpacing: ".04em",
-                                borderRadius: 5,
-                                padding: "1px 6px",
-                                border: `1px solid ${rt.available ? "var(--ny-success-border)" : "var(--ny-border)"}`,
-                                color: rt.available
-                                  ? "var(--ny-success-text)"
-                                  : "var(--ny-text-subtle)",
-                                background: rt.available
-                                  ? "var(--ny-success-subtle)"
-                                  : "var(--ny-surface-sunken)",
-                              }}
+                            <Badge
+                              variant="outline"
+                              className={toneClasses[rt.available ? "success" : "neutral"].soft}
                             >
                               {t(rt.available ? "runtimes.available" : "runtimes.unavailable")}
-                            </span>
+                            </Badge>
                           </span>
-                          <span
-                            style={{
-                              display: "block",
-                              fontSize: 11.5,
-                              color: "var(--ny-text-subtle)",
-                              marginTop: 3,
-                            }}
-                          >
+                          <span className="mt-1 block text-xs text-muted-foreground">
                             {t(rt.noteKey)}
                           </span>
                         </span>
@@ -533,16 +447,20 @@ export function CreateAgentPage() {
               </div>
 
               {/* Network egress */}
-              <div>
-                <Text as="div" size="xs" weight="semibold" tone="muted" style={{ marginBottom: 8 }}>
+              <div className="flex flex-col gap-2">
+                <span id="create-agent-egress" className="text-sm font-medium">
                   {t("createAgent.egress")}
-                </Text>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-labelledby="create-agent-egress"
+                  className="grid gap-2 sm:grid-cols-3"
+                >
                   {(
                     [
-                      ["allowlist", <ShieldCheck size={16} key="a" />],
-                      ["open", <Globe size={16} key="o" />],
-                      ["none", <ShieldOff size={16} key="n" />],
+                      ["allowlist", ShieldCheckIcon],
+                      ["open", Globe02Icon],
+                      ["none", ShieldOffIcon],
                     ] as const
                   ).map(([id, icon]) => {
                     const sel = effectiveEgress === id;
@@ -553,38 +471,16 @@ export function CreateAgentPage() {
                         role="radio"
                         aria-checked={sel}
                         onClick={() => setEgress(id)}
-                        style={{
-                          flex: "1 1 150px",
-                          display: "flex",
-                          flexDirection: "column",
-                          textAlign: "left",
-                          padding: "11px 12px",
-                          borderRadius: 10,
-                          cursor: "pointer",
-                          border: `1px solid ${sel ? "var(--ny-accent)" : "var(--ny-border)"}`,
-                          background: sel ? "var(--ny-accent-subtle)" : "var(--ny-surface)",
-                          color: sel ? "var(--ny-accent-text)" : "var(--ny-text)",
-                          fontFamily: "var(--ny-font-sans)",
-                        }}
+                        className={cn(optionCard, "flex-col gap-1 p-3", sel && optionCardSelected)}
                       >
-                        <span style={{ marginBottom: 6, display: "inline-flex" }}>{icon}</span>
-                        <span
-                          style={{
-                            fontFamily: "var(--ny-font-mono)",
-                            fontSize: 12,
-                            fontWeight: 600,
-                          }}
-                        >
+                        <HugeiconsIcon
+                          icon={icon}
+                          className={cn("mb-1 size-4", sel && "text-primary")}
+                        />
+                        <span className="font-medium">
                           {t(`createAgent.egressOptions.${id}.name`)}
                         </span>
-                        <span
-                          style={{
-                            fontSize: 10.5,
-                            color: "var(--ny-text-subtle)",
-                            marginTop: 2,
-                            lineHeight: 1.35,
-                          }}
-                        >
+                        <span className="text-xs leading-snug text-muted-foreground">
                           {t(`createAgent.egressOptions.${id}.note`)}
                         </span>
                       </button>
@@ -594,44 +490,53 @@ export function CreateAgentPage() {
               </div>
 
               {/* Daily budget */}
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 12,
-                  flexWrap: "wrap",
-                  border: "1px solid var(--ny-border)",
-                  borderRadius: 10,
-                  padding: "12px 14px",
-                  background: "var(--ny-surface-sunken)",
-                }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <Text size="sm" weight="semibold">
-                    {t("createAgent.budget")}
-                  </Text>
-                  <Text as="div" size="xs" tone="subtle" style={{ marginTop: 2 }}>
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-muted/50 p-3.5">
+                <div className="min-w-0">
+                  <div className="text-sm font-medium">{t("createAgent.budget")}</div>
+                  <div className="mt-0.5 text-xs text-muted-foreground">
                     {t("createAgent.budgetHelp")}
-                  </Text>
+                  </div>
                 </div>
-                <div style={{ width: 120 }}>
-                  <Input
+                <InputGroup className="w-32">
+                  <InputGroupAddon>
+                    <InputGroupText>$</InputGroupText>
+                  </InputGroupAddon>
+                  <InputGroupInput
                     type="number"
                     min={0}
                     step={1}
                     value={budget}
-                    onChange={setBudget}
+                    onChange={(e) => setBudget(e.target.value)}
                     placeholder={t("createAgent.budgetUncapped")}
                     aria-label={t("createAgent.budget")}
-                    prefix={<span style={{ color: "var(--ny-text-subtle)" }}>$</span>}
                   />
-                </div>
+                </InputGroup>
               </div>
             </div>
           )}
         </div>
-      </div>
+
+        <DialogFooter className="sm:items-center">
+          {step === 2 && (
+            <Button variant="ghost" onClick={() => setStep(1)} className="sm:mr-auto">
+              {t("common.back")}
+            </Button>
+          )}
+          <Button variant="ghost" onClick={close}>
+            {t("common.cancel")}
+          </Button>
+          {step === 1 ? (
+            <Button disabled={!blueprintId} onClick={() => setStep(2)}>
+              {t("createAgent.continue")}
+            </Button>
+          ) : (
+            <Button disabled={submitting} onClick={() => void submit()}>
+              {submitting && <Spinner />}
+              {t("createAgent.create")}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
     </Dialog>
   );
 }

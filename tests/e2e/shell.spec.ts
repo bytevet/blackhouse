@@ -128,11 +128,11 @@ test.describe("Shell", () => {
     await signInAsAdmin(page);
     await page.goto("/channels/general", { waitUntil: "domcontentloaded" });
 
-    const before = await page.evaluate(() => document.documentElement.dataset.theme);
+    // shadcn themes through the `.dark` class on <html>.
+    const isDark = () => page.evaluate(() => document.documentElement.classList.contains("dark"));
+    const before = await isDark();
     await page.getByRole("button", { name: /theme/i }).first().click();
-    await expect
-      .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
-      .not.toBe(before);
+    await expect.poll(isDark).not.toBe(before);
     await expect(page.locator("aside")).toBeVisible();
   });
 });

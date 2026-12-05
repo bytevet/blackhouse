@@ -1,5 +1,4 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { ThemeProvider } from "@notyet.im/ui";
 
 const STORAGE_KEY = "blackhouse-theme";
 
@@ -23,21 +22,18 @@ interface ThemeContextValue {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 /**
- * Wraps NotYet UI's `ThemeProvider`, which owns the `--ny-*` token values, and
- * adds the persistence the library deliberately leaves to the consumer.
- *
- * Every screen in the design carries a theme toggle, so this is app-wide state
- * held in one place — consumers read it through `useAppTheme`.
+ * App-wide light/dark state. shadcn/ui themes through the `.dark` class on
+ * `<html>`, so that is the one thing this provider writes; it also persists the
+ * choice, which the token layer leaves to the app.
  */
 export function AppThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(initialTheme);
 
   useEffect(() => {
     window.localStorage.setItem(STORAGE_KEY, theme);
-    // Mirror onto the document so non-NotYet surfaces (xterm.js, and the IDE
-    // and browser iframes) can react to the same signal.
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.style.colorScheme = theme;
+    const root = document.documentElement;
+    root.classList.toggle("dark", theme === "dark");
+    root.style.colorScheme = theme;
   }, [theme]);
 
   const setTheme = useCallback((next: Theme) => setThemeState(next), []);
@@ -47,9 +43,7 @@ export function AppThemeProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <ThemeContext.Provider value={{ theme, toggle, setTheme }}>
-      <ThemeProvider theme={theme}>{children}</ThemeProvider>
-    </ThemeContext.Provider>
+    <ThemeContext.Provider value={{ theme, toggle, setTheme }}>{children}</ThemeContext.Provider>
   );
 }
 

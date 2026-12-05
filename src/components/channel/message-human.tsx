@@ -28,30 +28,16 @@ export function MessageHuman({
   onCancelQueued?: () => void;
 }) {
   return (
-    <div style={{ display: "flex", gap: 12, padding: "10px 8px", borderRadius: 10 }}>
+    <div className="flex gap-3 rounded-lg px-2 py-2.5">
       <UserAvatar name={author.name} />
-      <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-          <span style={{ fontWeight: 700, fontSize: 14 }}>{author.name}</span>
-          <time
-            dateTime={createdAt.toISOString()}
-            style={{
-              fontSize: 11,
-              color: "var(--ny-text-subtle)",
-              fontFamily: "var(--ny-font-mono)",
-            }}
-          >
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <span className="text-sm font-bold">{author.name}</span>
+          <time dateTime={createdAt.toISOString()} className="text-xs text-muted-foreground">
             {clockTime(createdAt)}
           </time>
         </div>
-        <div
-          style={{
-            marginTop: 3,
-            lineHeight: 1.55,
-            color: "var(--ny-text)",
-            overflowWrap: "anywhere",
-          }}
-        >
+        <div className="mt-0.5 text-sm leading-relaxed text-foreground wrap-anywhere">
           <MentionText body={body} knownHandles={knownHandles} />
         </div>
         {queued && <QueuedChip queued={queued} onCancel={onCancelQueued} />}
@@ -72,16 +58,7 @@ export function MentionText({ body, knownHandles }: { body: string; knownHandles
     <>
       {segmentBody(body, knownHandles).map((segment, i) =>
         segment.type === "mention" && segment.known ? (
-          <span
-            key={i}
-            style={{
-              fontFamily: "var(--ny-font-mono)",
-              color: "var(--ny-accent-text)",
-              background: "var(--ny-accent-subtle)",
-              padding: "1px 5px",
-              borderRadius: 5,
-            }}
-          >
+          <span key={i} className="rounded-sm bg-primary/10 px-1 py-px font-medium text-primary">
             {segment.text}
           </span>
         ) : (

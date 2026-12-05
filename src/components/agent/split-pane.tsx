@@ -1,4 +1,5 @@
-import { useCallback, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
+import { cn } from "@/lib/utils";
 import {
   DEFAULT_BOUNDS,
   DEFAULT_COARSE_STEP_PCT,
@@ -15,7 +16,7 @@ import {
 /**
  * A two-pane horizontal split with a draggable, keyboard-operable divider.
  *
- * NotYet UI ships no resizable pane, so this is a project component. All the
+ * This is a project component rather than a stock one. All the
  * arithmetic lives in `split-geometry.ts` and is unit-tested without a DOM;
  * what remains here is event plumbing and the ARIA contract.
  *
@@ -58,8 +59,6 @@ export interface SplitPaneProps {
   resetPct?: number;
 }
 
-const DIVIDER_WIDTH = 7;
-
 export function SplitPane({
   left,
   right,
@@ -73,8 +72,6 @@ export function SplitPane({
 }: SplitPaneProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
 
   const resolved = normaliseBounds(bounds);
   const pct = clampPct(leftPct, resolved);
@@ -117,32 +114,20 @@ export function SplitPane({
     [pct, resolved, step, coarseStep, onLeftPctChange],
   );
 
-  const paneStyle: CSSProperties = {
-    minWidth: 0,
-    minHeight: 0,
-    display: "flex",
-    flexDirection: "column",
-    // Iframes inside a pane would otherwise capture the pointer mid-drag.
-    pointerEvents: dragging ? "none" : undefined,
-  };
-
-  const active = dragging || hovered || focused;
+  // Iframes inside a pane would otherwise capture the pointer mid-drag.
+  const paneClass = cn("flex min-h-0 min-w-0 flex-col", dragging && "pointer-events-none");
 
   return (
     <div
       ref={containerRef}
-      style={{
-        flex: 1,
-        minHeight: 0,
-        minWidth: 0,
-        display: "flex",
-        flexDirection: "row",
-        // Without this, dragging across text selects it and the cursor flickers
-        // between col-resize and the I-beam.
-        userSelect: dragging ? "none" : undefined,
-      }}
+      // Without select-none while dragging, the drag selects text and the
+      // cursor flickers between col-resize and the I-beam.
+      className={cn("flex min-h-0 min-w-0 flex-1 flex-row", dragging && "select-none")}
     >
-      <div style={{ ...paneStyle, flex: "none", width: pctStyleValue(pct, resolved) }}>{left}</div>
+      {/* The width is drag state, so it is the one inline style here. */}
+      <div className={cn(paneClass, "flex-none")} style={{ width: pctStyleValue(pct, resolved) }}>
+        {left}
+      </div>
 
       <div
         role="separator"
@@ -160,38 +145,18 @@ export function SplitPane({
         onPointerCancel={endDrag}
         onDoubleClick={() => onLeftPctChange(clampPct(resetPct, resolved))}
         onKeyDown={handleKeyDown}
-        onPointerEnter={() => setHovered(true)}
-        onPointerLeave={() => setHovered(false)}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        style={{
-          flex: "none",
-          width: DIVIDER_WIDTH,
-          cursor: "col-resize",
-          background: active ? "var(--ny-accent)" : "var(--ny-border)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          touchAction: "none",
-          transition: "background .12s",
-          outline: focused ? "2px solid var(--ny-accent)" : "none",
-          outlineOffset: focused ? "-1px" : undefined,
-        }}
+        data-dragging={dragging || undefined}
+        className="group/divider flex w-[7px] flex-none cursor-col-resize touch-none items-center justify-center bg-border outline-none transition-colors hover:bg-primary focus-visible:bg-primary focus-visible:ring-3 focus-visible:ring-ring/50 data-dragging:bg-primary"
       >
         {/* The grip. Two pixels wide so the divider reads as a handle rather
             than as a border that happens to be draggable. */}
         <span
           aria-hidden="true"
-          style={{
-            width: 2,
-            height: 26,
-            borderRadius: 2,
-            background: active ? "var(--ny-text-on-accent)" : "var(--ny-text-subtle)",
-          }}
+          className="h-[26px] w-0.5 rounded-sm bg-muted-foreground group-hover/divider:bg-primary-foreground group-focus-visible/divider:bg-primary-foreground group-data-dragging/divider:bg-primary-foreground"
         />
       </div>
 
-      <div style={{ ...paneStyle, flex: 1 }}>{right}</div>
+      <div className={cn(paneClass, "flex-1")}>{right}</div>
     </div>
   );
 }

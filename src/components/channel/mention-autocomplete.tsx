@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useEscapeKey } from "@notyet.im/ui";
+import { cn } from "@/lib/utils";
 import { ActivityPill } from "./activity-pill";
 import { AgentAvatar } from "./agent-avatar";
 import type { AgentView } from "./types";
@@ -35,7 +35,13 @@ export function MentionAutocomplete({
   onClose: () => void;
 }) {
   const listRef = useRef<HTMLUListElement>(null);
-  useEscapeKey(true, onClose);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   // Keep the active row in view when the keyboard is driving.
   useEffect(() => {
@@ -45,31 +51,8 @@ export function MentionAutocomplete({
   if (agents.length === 0) return null;
 
   return (
-    <div
-      style={{
-        position: "absolute",
-        bottom: "calc(100% + 8px)",
-        left: 0,
-        width: "min(340px, 100%)",
-        background: "var(--ny-surface-raised)",
-        border: "1px solid var(--ny-border-strong)",
-        borderRadius: 12,
-        boxShadow: "var(--ny-shadow-lg)",
-        overflow: "hidden",
-        zIndex: 5,
-      }}
-    >
-      <div
-        style={{
-          padding: "7px 12px",
-          fontSize: 10.5,
-          fontFamily: "var(--ny-font-mono)",
-          textTransform: "uppercase",
-          letterSpacing: ".05em",
-          color: "var(--ny-text-subtle)",
-          borderBottom: "1px solid var(--ny-border)",
-        }}
-      >
+    <div className="absolute bottom-full left-0 z-10 mb-2 w-[min(340px,100%)] overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-md">
+      <div className="border-b px-3 py-2 text-[10.5px] tracking-wide text-muted-foreground uppercase">
         Mention an agent — live status
       </div>
       <ul
@@ -77,8 +60,7 @@ export function MentionAutocomplete({
         id={id}
         role="listbox"
         aria-label="Agents"
-        className="bh-scroll"
-        style={{ margin: 0, padding: 0, listStyle: "none", maxHeight: 260, overflowY: "auto" }}
+        className="max-h-64 overflow-y-auto"
       >
         {agents.map((agent, index) => {
           const active = index === activeIndex;
@@ -95,40 +77,15 @@ export function MentionAutocomplete({
                 event.preventDefault();
                 onPick(agent);
               }}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 10,
-                padding: "8px 12px",
-                cursor: "pointer",
-                background: active ? "var(--ny-surface-hover)" : "transparent",
-              }}
+              className={cn(
+                "flex cursor-pointer items-center gap-2.5 px-3 py-2",
+                active && "bg-muted",
+              )}
             >
-              <AgentAvatar agent={agent} size={26} surface="var(--ny-surface-raised)" />
-              <span
-                style={{
-                  fontFamily: "var(--ny-font-mono)",
-                  fontSize: 13,
-                  fontWeight: 600,
-                  color: "var(--ny-text)",
-                  flex: "none",
-                }}
-              >
-                @{agent.handle}
-              </span>
+              <AgentAvatar agent={agent} size={26} surface="ring-popover" />
+              <span className="shrink-0 text-sm font-semibold">@{agent.handle}</span>
               <ActivityPill activity={agent.activity} size="sm" />
-              <span
-                style={{
-                  marginLeft: "auto",
-                  fontFamily: "var(--ny-font-mono)",
-                  fontSize: 11,
-                  color: "var(--ny-text-subtle)",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                  maxWidth: 130,
-                }}
-              >
+              <span className="ml-auto max-w-32 truncate text-xs text-muted-foreground">
                 {agent.statusLine ?? agent.status}
               </span>
             </li>

@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import type { Terminal } from "@xterm/xterm";
 import type { FitAddon } from "@xterm/addon-fit";
 import type { AgentStatus } from "@/db/schema";
+import { toneClasses } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
 
 interface TerminalPanelProps {
   agentId: string;
@@ -18,12 +20,20 @@ interface TerminalPanelProps {
 
 // Resize message prefix byte (0x01) — distinguishes from terminal input
 const RESIZE_PREFIX = 0x01;
+/**
+ * The terminal stays dark in both themes — a light xterm is not a thing anyone
+ * wants. Callers scope the surrounding chrome with the `dark` class so shadcn's
+ * tokens resolve to their dark values; this is `.dark`'s `--background` as a
+ * literal, because xterm's colour parser does not understand `oklch()`.
+ */
+const TERMINAL_BG = "#09090b";
+
 // System notice (0x02) — JSON payload, server → client only. Today it carries
 // the injection lifecycle so the UI can say "someone else is typing into this".
 const SYSTEM_PREFIX = 0x02;
 
 function RunningCat() {
-  return <img src="/nyancat.svg" alt="" style={{ height: 16 }} draggable={false} />;
+  return <img src="/nyancat.svg" alt="" className="h-4" draggable={false} />;
 }
 
 function encodeResize(cols: number, rows: number): ArrayBuffer {
@@ -171,13 +181,8 @@ export function TerminalPanel({ agentId, status, onLinkClick }: TerminalPanelPro
 
       if (disposed || !containerRef.current) return;
 
-      // `--ny-ink-0` is theme-invariant: a light xterm is not a thing anyone
-      // wants, so the terminal stays dark in both themes.
-      const termBg =
-        getComputedStyle(containerRef.current).getPropertyValue("--ny-ink-0").trim() || "#0a0a0a";
-
       terminal = new Terminal({
-        fontFamily: "'Source Code Pro Variable', 'Source Code Pro', monospace",
+        fontFamily: "'JetBrains Mono Variable', monospace",
         fontSize: 14,
         lineHeight: 1.15,
         cursorBlink: true,
@@ -190,10 +195,10 @@ export function TerminalPanel({ agentId, status, onLinkClick }: TerminalPanelPro
         macOptionClickForcesSelection: true,
         rightClickSelectsWord: true,
         theme: {
-          background: termBg,
+          background: TERMINAL_BG,
           foreground: "#d4d4d8",
           cursor: "#d4d4d8",
-          cursorAccent: "#0a0a0a",
+          cursorAccent: TERMINAL_BG,
           selectionBackground: "#3f3f46",
           selectionForeground: "#fafafa",
           black: "#18181b",
@@ -302,87 +307,39 @@ export function TerminalPanel({ agentId, status, onLinkClick }: TerminalPanelPro
 
   if (status !== "running") {
     return (
-      <div
-        style={{
-          height: "100%",
-          display: "grid",
-          placeItems: "center",
-          background: "var(--ny-ink-0)",
-          color: "var(--ny-ink-6)",
-          fontFamily: "var(--ny-font-mono)",
-          fontSize: 12,
-        }}
-      >
+      <div className="dark grid h-full place-items-center bg-background p-6 text-center text-xs text-muted-foreground">
         {t("terminal.notRunning", { status })}
       </div>
     );
   }
 
   return (
-    <div
-      style={{ position: "relative", height: "100%", width: "100%", background: "var(--ny-ink-0)" }}
-    >
-      <div ref={containerRef} style={{ position: "absolute", inset: 0, bottom: 24 }} />
+    <div className="dark relative size-full bg-background text-foreground">
+      <div ref={containerRef} className="absolute inset-x-0 top-0 bottom-6" />
 
       {injecting && (
         <div
           role="status"
-          style={{
-            position: "absolute",
-            top: 8,
-            left: "50%",
-            transform: "translateX(-50%)",
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            padding: "5px 11px",
-            borderRadius: 999,
-            border: "1px solid var(--ny-info-border)",
-            background: "var(--ny-info-subtle)",
-            color: "var(--ny-info-text)",
-            fontFamily: "var(--ny-font-mono)",
-            fontSize: 11,
-            pointerEvents: "none",
-          }}
+          className={cn(
+            "pointer-events-none absolute top-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border px-3 py-1 text-xs",
+            toneClasses.info.soft,
+          )}
         >
-          <span
-            style={{
-              width: 6,
-              height: 6,
-              borderRadius: "50%",
-              background: "var(--ny-info)",
-              animation: "nyPulse 1.1s ease-in-out infinite",
-            }}
-          />
+          <span className={cn("size-1.5 animate-pulse rounded-full", toneClasses.info.dot)} />
           {t("terminal.injecting")}
         </div>
       )}
 
       <div
         onClick={() => terminalRef.current?.focus()}
-        style={{
-          position: "absolute",
-          insetInline: 0,
-          bottom: 0,
-          height: 24,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "0 8px",
-          borderTop: "1px solid rgb(255 255 255 / 0.1)",
-          fontFamily: "var(--ny-font-mono)",
-          fontSize: 11,
-          color: "var(--ny-ink-6)",
-        }}
+        className="absolute inset-x-0 bottom-0 flex h-6 items-center justify-between border-t px-2 text-xs text-muted-foreground"
       >
-        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <span className="flex items-center gap-1.5">
           <span
-            style={{
-              width: 6,
-              height: 6,
-              borderRadius: "50%",
-              background: connected ? "var(--ny-success)" : "var(--ny-danger)",
-            }}
+            className={cn(
+              "size-1.5 rounded-full",
+              connected ? toneClasses.success.dot : toneClasses.danger.dot,
+            )}
           />
           {connected ? t("terminal.connected") : t("terminal.disconnected")}
         </span>

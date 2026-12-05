@@ -79,7 +79,7 @@ rather than firing. A channel can opt into auto-approve; even then the card is s
 
 - **Server** — [Hono](https://hono.dev) (REST + WS + SSE), [@hono/node-ws](https://hono.dev/docs/helpers/websocket)
 - **Client** — [React 19](https://react.dev) + [React Router v7](https://reactrouter.com)
-- **UI** — [NotYet UI](https://github.com/notyet-im/ui) with `--ny-*` design tokens
+- **UI** — [shadcn/ui](https://ui.shadcn.com) on Base UI + Tailwind v4
 - **Database** — [PostgreSQL](https://www.postgresql.org) + [Drizzle ORM](https://orm.drizzle.team)
 - **Auth** — [Better Auth](https://www.better-auth.com) (username/password, admin plugin, optional GitHub OAuth)
 - **Containers** — [dockerode](https://github.com/apocas/dockerode) over `runc` / `runsc` / Kata — Docker + Podman socket compatible
@@ -210,16 +210,17 @@ server/                    # Hono API server
 │   ├── channels.ts        # Channels, keyset transcript, posting + mention routing
 │   ├── stream.ts          # ONE multiplexed SSE connection per tab
 │   ├── dispatches.ts      # Approve / deny agent→agent dispatch
-│   ├── agent-runtime.ts   # Called from INSIDE containers (sidecar + skill scripts)
+│   ├── agent-runtime.ts   # Called from INSIDE containers (sidecar + MCP server)
 │   ├── egress.ts          # Workspace egress rules
 │   ├── settings.ts        # Blueprints, image builds, docker config, users
-│   └── skills.ts          # .well-known/agent-skills
+│   └── credentials.ts     # Admin write-only provider API keys
 ├── agents/
 │   ├── pty-hub.ts         # Server-owned attach stream, scrollback, write mutex
 │   ├── injector.ts        # Prompt → PTY bytes (bracketed paste, interrupt)
 │   ├── lifecycle.ts       # SandboxSpec construction, start / stop / destroy
 │   ├── events.ts          # Sidecar event contract + transcript projection
-│   ├── pty-scrape.ts      # Degraded transcript for CLIs with no structured log
+│   ├── activity.ts        # Busy/idle for every CLI from PTY quiescence; drains the queue
+│   ├── cli-presets.ts     # One description per CLI: command, login, credentials, egress
 │   └── dispatch.ts        # Agent→agent approval state machine
 ├── sandbox/               # runc / runsc / kata drivers behind one interface
 ├── egress/                # Allowlist matching, rule resolution, proxy management
@@ -237,10 +238,9 @@ src/                       # React SPA
 agent/                     # COPY'd into every agent container at image-build time
 ├── dockerfiles/           # Per-CLI images + a mock image used by tests
 ├── entrypoint.sh          # Clones, starts services, execs the agent CLI
-├── sidecar/               # Tails the CLI's session log, POSTs events to the harness
+├── sidecar/               # Session-log adapters, the Blackhouse MCP server, per-CLI setup
 ├── egress-proxy/          # Zero-dependency CONNECT proxy with a per-agent allowlist
-├── browser-service/       # In-container Playwright + ffmpeg + WS server
-└── skills/blackhouse/     # post / mention / read / artifacts / status-line / browser
+└── browser-service/       # In-container Playwright + ffmpeg + WS server
 design/                    # Hi-fi prototype the UI was built from
 docs/                      # Implementation plan
 tests/

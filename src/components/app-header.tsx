@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import { ChevronLeft } from "lucide-react";
-import { ThemeToggle } from "@notyet.im/ui";
-import { useAppTheme } from "@/components/theme-provider";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { LanguageSwitcher } from "@/components/language-switcher";
-import { useTranslation } from "react-i18next";
 
 /**
  * The strip at the very top of every full-page screen.
@@ -44,12 +43,6 @@ export interface AppHeaderProps {
   children?: ReactNode;
 }
 
-const crumbText = {
-  fontFamily: "var(--ny-font-mono)",
-  fontSize: 12.5,
-  textDecoration: "none",
-} as const;
-
 export function AppHeader({
   back,
   crumbs = [],
@@ -57,55 +50,44 @@ export function AppHeader({
   hideGlobalActions = false,
   children,
 }: AppHeaderProps) {
-  const { t } = useTranslation();
-  const { theme, setTheme } = useAppTheme();
-
   return (
-    <header className="bh-app-header">
+    <header className="flex h-(--bh-header-h) flex-none items-center gap-2.5 overflow-x-auto border-b bg-muted/40 px-3 text-sm md:px-5">
       {back && (
         <Link
           to={back.to}
-          style={{
-            ...crumbText,
-            display: "flex",
-            alignItems: "center",
-            gap: 7,
-            color: "var(--ny-text-subtle)",
-          }}
+          className="flex shrink-0 items-center gap-1.5 text-muted-foreground hover:text-foreground"
         >
-          <ChevronLeft size={15} aria-hidden="true" />
+          <HugeiconsIcon icon={ArrowLeft01Icon} className="size-4" aria-hidden="true" />
           {back.label}
         </Link>
       )}
 
       {crumbs.map((crumb, i) => (
-        <span key={i} style={{ display: "contents" }}>
+        <span key={i} className="contents">
           {(back || i > 0) && (
-            <span aria-hidden="true" style={{ color: "var(--ny-text-subtle)" }}>
+            <span aria-hidden="true" className="text-muted-foreground">
               /
             </span>
           )}
           {crumb.to ? (
-            <Link to={crumb.to} style={{ ...crumbText, color: "var(--ny-text)" }}>
+            <Link to={crumb.to} className="shrink-0 hover:underline underline-offset-2">
               {crumb.label}
             </Link>
           ) : (
             // The trailing crumb is the current page. Bolder, and not a link.
-            <span style={{ ...crumbText, fontWeight: 600, color: "var(--ny-text)" }}>
-              {crumb.label}
-            </span>
+            <span className="shrink-0 font-semibold">{crumb.label}</span>
           )}
         </span>
       ))}
 
       {children}
 
-      <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6 }}>
+      <div className="ml-auto flex shrink-0 items-center gap-1">
         {actions}
         {!hideGlobalActions && (
           <>
             <LanguageSwitcher />
-            <ThemeToggle theme={theme} onChange={setTheme} label={t("nav.toggleTheme")} />
+            <ThemeToggle />
           </>
         )}
       </div>

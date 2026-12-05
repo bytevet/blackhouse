@@ -1,7 +1,25 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import { Bot, Info, Users, X } from "lucide-react";
-import { Alert, Button, Dialog, Spinner } from "@notyet.im/ui";
+import { HugeiconsIcon } from "@hugeicons/react";
+import {
+  BotIcon,
+  Cancel01Icon,
+  InformationCircleIcon,
+  UserGroupIcon,
+} from "@hugeicons/core-free-icons";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Spinner } from "@/components/ui/spinner";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   addChannelMember,
   fetchChannelMembers,
@@ -12,7 +30,8 @@ import {
   type ChannelPerson,
   type MemberCandidates,
 } from "./channel-api";
-import { agentStatusConfig, toneVar } from "@/lib/agent-status";
+import { agentStatusConfig, toneClasses, type StatusTone } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
 import type { AgentStatus } from "@/db/schema";
 
 /**
@@ -31,105 +50,34 @@ import type { AgentStatus } from "@/db/schema";
  * does not keep.
  */
 
-const ROW: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 12,
-  padding: 12,
-  borderBottom: "1px solid var(--ny-border)",
-};
+/** A row of a member card. The last row owns no border; the card's own edge is the line. */
+const ROW = "flex items-center gap-3 border-b p-3 last:border-b-0";
 
-/** The last row in a card owns no border; the card's own edge is the line. */
-const lastRow = (isLast: boolean): React.CSSProperties =>
-  isLast ? { ...ROW, borderBottom: "none" } : ROW;
-
-const SECTION_LABEL: React.CSSProperties = {
-  fontSize: 11,
-  fontFamily: "var(--ny-font-mono)",
-  textTransform: "uppercase",
-  letterSpacing: ".05em",
-  color: "var(--ny-text-subtle)",
-};
+const SECTION_LABEL = "text-xs text-muted-foreground";
 
 /**
- * The design's chip: 9.5px uppercase mono in a 4px-radius box.
- *
- * Not `Badge`, which is a rounded pill at roughly twice the size — these sit at
- * the end of a dense row and are meant to read as a marginal note, not as a
- * status people look at first. `strong` tints the whole thing; the default is
- * quiet, on the sunken surface.
+ * A marginal note at the end of a dense row. `strong` tints it in its tone;
+ * the default is quiet, so the eye lands on the exceptions.
  */
 function Chip({
   tone,
   strong = false,
   children,
 }: {
-  tone: "info" | "warning" | "success" | "danger" | "neutral";
+  tone: StatusTone;
   strong?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <span
-      style={{
-        fontFamily: "var(--ny-font-mono)",
-        fontSize: 9.5,
-        textTransform: "uppercase",
-        letterSpacing: ".04em",
-        borderRadius: 4,
-        padding: "0 4px",
-        flex: "none",
-        ...(strong && tone !== "neutral"
-          ? {
-              border: `1px solid var(--ny-${tone}-border)`,
-              color: `var(--ny-${tone}-text)`,
-              background: `var(--ny-${tone}-subtle)`,
-            }
-          : {
-              border: "1px solid var(--ny-border)",
-              color: "var(--ny-text-subtle)",
-              background: "var(--ny-surface-sunken)",
-            }),
-      }}
+    <Badge
+      variant="outline"
+      className={cn(
+        "flex-none uppercase",
+        strong && tone !== "neutral" ? toneClasses[tone].soft : toneClasses.neutral.soft,
+      )}
     >
       {children}
-    </span>
-  );
-}
-
-/** The design's Person/Agent picker: two pills, not a segmented control. */
-function AddTab({
-  on,
-  onClick,
-  children,
-}: {
-  on: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={on}
-      className="bh-reset bh-focusable"
-      style={{
-        padding: "4px 12px",
-        borderRadius: 20,
-        cursor: "pointer",
-        fontFamily: "var(--ny-font-mono)",
-        fontSize: 11.5,
-        ...(on
-          ? {
-              border: "1px solid var(--ny-accent)",
-              background: "var(--ny-accent-subtle)",
-              color: "var(--ny-accent-text)",
-              fontWeight: 600,
-            }
-          : { border: "1px solid var(--ny-border)", color: "var(--ny-text-muted)" }),
-      }}
-    >
-      {children}
-    </button>
+    </Badge>
   );
 }
 
@@ -143,12 +91,6 @@ interface Candidate {
   token: string;
   label: string;
 }
-
-const CARD: React.CSSProperties = {
-  border: "1px solid var(--ny-border)",
-  borderRadius: 12,
-  overflow: "hidden",
-};
 
 export function MembersDialog({
   open,
@@ -272,112 +214,118 @@ export function MembersDialog({
   };
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      size="md"
-      title="Channel members"
-      description={`Who can read #${channelSlug}, and which agents can be mentioned in it.`}
-      footer={
-        <div style={{ display: "flex", justifyContent: "flex-end" }}>
-          <Button variant="ghost" size="md" onClick={onClose}>
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Channel members</DialogTitle>
+          <DialogDescription>
+            Who can read #{channelSlug}, and which agents can be mentioned in it.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="flex min-w-0 flex-col gap-4">
+          {error && (
+            <Alert variant="destructive">
+              <AlertTitle>That did not work</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+              <AlertAction>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Dismiss"
+                  onClick={() => setError(null)}
+                >
+                  <HugeiconsIcon icon={Cancel01Icon} />
+                </Button>
+              </AlertAction>
+            </Alert>
+          )}
+
+          <AddRow
+            kind={kind}
+            onKindChange={(next) => {
+              setKind(next);
+              setChoice("");
+            }}
+            options={options}
+            value={choice}
+            onChange={setChoice}
+            onAdd={() => void add()}
+            busy={busy}
+          />
+
+          {loading && !members ? (
+            <div className="grid place-items-center p-7" aria-busy="true">
+              <Spinner aria-label="Loading members" className="size-5" />
+            </div>
+          ) : (
+            <>
+              <Section label="People" meta={`${members?.people.length ?? 0}`}>
+                {members?.people.length ? (
+                  members.people.map((p) => (
+                    <PersonRow
+                      key={p.memberId}
+                      person={p}
+                      onRemove={() => void remove(p.memberId)}
+                      busy={busy}
+                      // Removing the last person from a private channel makes it
+                      // unreachable — the server refuses, and saying so before the
+                      // click is better than a 409 after it.
+                      blocked={
+                        isPrivate && members.people.length <= 1
+                          ? "A private channel needs at least one person. Add someone else first."
+                          : undefined
+                      }
+                    />
+                  ))
+                ) : (
+                  <EmptyRow>
+                    No one has been added yet. #{channelSlug} is public, so anyone in the workspace
+                    can still read it.
+                  </EmptyRow>
+                )}
+              </Section>
+
+              <Section label="Agents" meta="mentionable here">
+                {members?.agents.length ? (
+                  members.agents.map((a) => (
+                    <AgentMemberRow
+                      key={a.memberId}
+                      agent={a}
+                      onRemove={() => void remove(a.memberId)}
+                      busy={busy}
+                    />
+                  ))
+                ) : (
+                  <EmptyRow>No agents yet — nothing can be mentioned in this channel.</EmptyRow>
+                )}
+              </Section>
+            </>
+          )}
+
+          <div className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
+            <HugeiconsIcon icon={InformationCircleIcon} className="mt-0.5 size-3.5 flex-none" />
+            <span>
+              Removing an agent stops it being mentionable here; its sandbox keeps running.
+              Workspace-wide roles live in{" "}
+              <Link
+                to="/settings/members"
+                onClick={onClose}
+                className="text-foreground underline underline-offset-2"
+              >
+                Settings → Members
+              </Link>
+              .
+            </span>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>
             Done
           </Button>
-        </div>
-      }
-    >
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        {error && (
-          <Alert tone="danger" title="That did not work" onDismiss={() => setError(null)}>
-            {error}
-          </Alert>
-        )}
-
-        <AddRow
-          kind={kind}
-          onKindChange={(next) => {
-            setKind(next);
-            setChoice("");
-          }}
-          options={options}
-          value={choice}
-          onChange={setChoice}
-          onAdd={() => void add()}
-          busy={busy}
-        />
-
-        {loading && !members ? (
-          <div style={{ display: "grid", placeItems: "center", padding: 28 }} aria-busy="true">
-            <Spinner label="Loading members" />
-          </div>
-        ) : (
-          <>
-            <Section label="People" meta={`${members?.people.length ?? 0}`}>
-              {members?.people.length ? (
-                members.people.map((p, i) => (
-                  <PersonRow
-                    key={p.memberId}
-                    person={p}
-                    last={i === members.people.length - 1}
-                    onRemove={() => void remove(p.memberId)}
-                    busy={busy}
-                    // Removing the last person from a private channel makes it
-                    // unreachable — the server refuses, and saying so before the
-                    // click is better than a 409 after it.
-                    blocked={
-                      isPrivate && members.people.length <= 1
-                        ? "A private channel needs at least one person. Add someone else first."
-                        : undefined
-                    }
-                  />
-                ))
-              ) : (
-                <EmptyRow>
-                  No one has been added yet. #{channelSlug} is public, so anyone in the workspace
-                  can still read it.
-                </EmptyRow>
-              )}
-            </Section>
-
-            <Section label="Agents" meta="mentionable here">
-              {members?.agents.length ? (
-                members.agents.map((a, i) => (
-                  <AgentMemberRow
-                    key={a.memberId}
-                    agent={a}
-                    last={i === members.agents.length - 1}
-                    onRemove={() => void remove(a.memberId)}
-                    busy={busy}
-                  />
-                ))
-              ) : (
-                <EmptyRow>No agents yet — nothing can be mentioned in this channel.</EmptyRow>
-              )}
-            </Section>
-          </>
-        )}
-
-        <div
-          style={{
-            display: "flex",
-            alignItems: "flex-start",
-            gap: 8,
-            fontSize: 11,
-            color: "var(--ny-text-subtle)",
-            lineHeight: 1.45,
-          }}
-        >
-          <Info size={13} strokeWidth={2} style={{ flex: "none", marginTop: 1 }} />
-          <span>
-            Removing an agent stops it being mentionable here; its sandbox keeps running.
-            Workspace-wide roles live in{" "}
-            <Link to="/settings/members" onClick={onClose}>
-              Settings → Members
-            </Link>
-            .
-          </span>
-        </div>
-      </div>
+        </DialogFooter>
+      </DialogContent>
     </Dialog>
   );
 }
@@ -473,10 +421,10 @@ function AddRow({
       return;
     }
     if (event.key === "Escape" && showList) {
-      // `preventDefault` is load-bearing: this lives inside a native
-      // `<dialog>`, where Escape is a close request. Without it, dismissing the
-      // suggestions takes the whole dialog with them. `stopPropagation` keeps
-      // it away from the window-level Escape handlers other overlays install.
+      // `preventDefault` and `stopPropagation` are load-bearing: this lives
+      // inside a Dialog, where Escape is a close request. Without them,
+      // dismissing the suggestions takes the whole dialog with them, and the
+      // window-level Escape handlers other overlays install would fire too.
       event.preventDefault();
       event.stopPropagation();
       setOpen(false);
@@ -484,45 +432,26 @@ function AddRow({
     }
   };
 
-  return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: 8,
-        border: "1px solid var(--ny-border)",
-        borderRadius: 12,
-        background: "var(--ny-surface-sunken)",
-        padding: 12,
-      }}
-    >
-      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-        <AddTab on={isPerson} onClick={() => onKindChange("person")}>
-          Person
-        </AddTab>
-        <AddTab on={!isPerson} onClick={() => onKindChange("agent")}>
-          Agent
-        </AddTab>
-      </div>
+  const kindIcon = isPerson ? UserGroupIcon : BotIcon;
 
-      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-        <div
-          style={{
-            position: "relative",
-            flex: 1,
-            minWidth: 0,
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            border: "1px solid var(--ny-border-strong)",
-            borderRadius: 8,
-            background: "var(--ny-surface)",
-            padding: "0 12px",
-          }}
-        >
-          <span style={{ color: "var(--ny-text-subtle)", display: "inline-flex", flex: "none" }}>
-            {isPerson ? <Users size={14} strokeWidth={2} /> : <Bot size={14} strokeWidth={2} />}
-          </span>
+  return (
+    <div className="flex flex-col gap-2 rounded-2xl border bg-muted/40 p-3">
+      <ToggleGroup
+        variant="outline"
+        size="sm"
+        value={[kind]}
+        onValueChange={(next) => {
+          const picked = next[0] as "person" | "agent" | undefined;
+          if (picked) onKindChange(picked);
+        }}
+      >
+        <ToggleGroupItem value="person">Person</ToggleGroupItem>
+        <ToggleGroupItem value="agent">Agent</ToggleGroupItem>
+      </ToggleGroup>
+
+      <div className="flex items-center gap-2">
+        <div className="relative flex h-9 min-w-0 flex-1 items-center gap-2 rounded-4xl border border-transparent bg-input/50 px-3 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30">
+          <HugeiconsIcon icon={kindIcon} className="size-3.5 flex-none text-muted-foreground" />
           {/*
             The design's free-text box, with the candidate list under it rather
             than behind a browser's idea of a datalist — which offers no
@@ -558,17 +487,7 @@ function AddRow({
               activeOption ? `${listboxId}-opt-${activeOption.value}` : undefined
             }
             autoComplete="off"
-            style={{
-              flex: 1,
-              minWidth: 0,
-              border: "none",
-              background: "transparent",
-              color: "var(--ny-text)",
-              fontFamily: "var(--ny-font-mono)",
-              fontSize: 13,
-              padding: "8px 0",
-              outline: "none",
-            }}
+            className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
           {showList && (
             <SuggestionList
@@ -582,12 +501,13 @@ function AddRow({
             />
           )}
         </div>
-        <Button variant="primary" size="md" onClick={onAdd} disabled={!value.trim()} loading={busy}>
+        <Button onClick={onAdd} disabled={!value.trim() || busy}>
+          {busy && <Spinner />}
           Add
         </Button>
       </div>
 
-      <div style={{ fontSize: 11, color: "var(--ny-text-subtle)", lineHeight: 1.4 }}>
+      <div className="text-xs leading-snug text-muted-foreground">
         {isPerson
           ? "Workspace members only. Not in the workspace yet? Add them in Settings → Members first."
           : "Adding an agent lets anyone here @mention it. It keeps its own sandbox and budget."}
@@ -641,40 +561,14 @@ function SuggestionList({
   }, [activeIndex]);
 
   return (
-    <div
-      style={{
-        position: "absolute",
-        top: "calc(100% + 6px)",
-        left: 0,
-        right: 0,
-        background: "var(--ny-surface-raised)",
-        border: "1px solid var(--ny-border-strong)",
-        borderRadius: 12,
-        boxShadow: "var(--ny-shadow-lg)",
-        overflow: "hidden",
-        zIndex: 5,
-      }}
-    >
-      <div
-        style={{
-          padding: "7px 12px",
-          fontSize: 10.5,
-          fontFamily: "var(--ny-font-mono)",
-          textTransform: "uppercase",
-          letterSpacing: ".05em",
-          color: "var(--ny-text-subtle)",
-          borderBottom: "1px solid var(--ny-border)",
-        }}
-      >
-        {label}
-      </div>
+    <div className="absolute top-[calc(100%+6px)] right-0 left-0 z-10 overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-lg ring-1 ring-foreground/10">
+      <div className="border-b px-3 py-2 text-xs text-muted-foreground">{label}</div>
       <ul
         ref={listRef}
         id={id}
         role="listbox"
         aria-label={label}
-        className="bh-scroll"
-        style={{ margin: 0, padding: 0, listStyle: "none", maxHeight: 220, overflowY: "auto" }}
+        className="max-h-55 overflow-y-auto p-1"
       >
         {options.map((option, index) => {
           const active = index === activeIndex;
@@ -689,51 +583,19 @@ function SuggestionList({
                 event.preventDefault();
                 onPick(option);
               }}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 10,
-                padding: "8px 12px",
-                cursor: "pointer",
-                background: active ? "var(--ny-surface-hover)" : "transparent",
-              }}
+              className={cn(
+                "flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2",
+                active && "bg-muted",
+              )}
             >
-              <span
+              <HugeiconsIcon
+                icon={kind === "person" ? UserGroupIcon : BotIcon}
                 aria-hidden
-                style={{ color: "var(--ny-text-subtle)", display: "inline-flex", flex: "none" }}
-              >
-                {kind === "person" ? (
-                  <Users size={14} strokeWidth={2} />
-                ) : (
-                  <Bot size={14} strokeWidth={2} />
-                )}
-              </span>
+                className="size-3.5 flex-none text-muted-foreground"
+              />
               {/* The token leads, because the token is what lands in the box. */}
-              <span
-                style={{
-                  fontFamily: "var(--ny-font-mono)",
-                  fontSize: 13,
-                  fontWeight: 600,
-                  color: "var(--ny-text)",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {option.token}
-              </span>
-              <span
-                style={{
-                  marginLeft: "auto",
-                  fontSize: 11,
-                  color: "var(--ny-text-subtle)",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                  maxWidth: 140,
-                  flex: "none",
-                }}
-              >
+              <span className="truncate text-sm font-semibold">{option.token}</span>
+              <span className="ml-auto max-w-35 flex-none truncate text-xs text-muted-foreground">
                 {option.label}
               </span>
             </li>
@@ -755,28 +617,17 @@ function Section({
 }) {
   return (
     <div>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "baseline",
-          justifyContent: "space-between",
-          marginBottom: 8,
-        }}
-      >
-        <span style={SECTION_LABEL}>{label}</span>
-        <span style={{ ...SECTION_LABEL, textTransform: "none", letterSpacing: 0 }}>{meta}</span>
+      <div className="mb-2 flex items-baseline justify-between">
+        <span className={cn(SECTION_LABEL, "uppercase")}>{label}</span>
+        <span className={SECTION_LABEL}>{meta}</span>
       </div>
-      <div style={CARD}>{children}</div>
+      <div className="overflow-hidden rounded-2xl border">{children}</div>
     </div>
   );
 }
 
 function EmptyRow({ children }: { children: React.ReactNode }) {
-  return (
-    <div style={{ ...ROW, borderBottom: "none", fontSize: 12, color: "var(--ny-text-subtle)" }}>
-      {children}
-    </div>
-  );
+  return <div className={cn(ROW, "text-xs text-muted-foreground")}>{children}</div>;
 }
 
 function RemoveButton({
@@ -791,39 +642,27 @@ function RemoveButton({
   blocked?: string;
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      size="icon-xs"
       onClick={onClick}
       disabled={busy || Boolean(blocked)}
       aria-label={label}
       title={blocked ?? label}
-      className="bh-reset bh-focusable bh-remove"
-      style={{
-        display: "grid",
-        placeItems: "center",
-        width: 24,
-        height: 24,
-        flex: "none",
-        borderRadius: 8,
-        cursor: busy || blocked ? "default" : "pointer",
-        color: "var(--ny-text-subtle)",
-        opacity: blocked ? 0.4 : 1,
-      }}
+      className="text-muted-foreground"
     >
-      <X size={14} strokeWidth={2} />
-    </button>
+      <HugeiconsIcon icon={Cancel01Icon} />
+    </Button>
   );
 }
 
 function PersonRow({
   person,
-  last,
   onRemove,
   busy,
   blocked,
 }: {
   person: ChannelPerson;
-  last: boolean;
   onRemove: () => void;
   busy: boolean;
   /** Why this one cannot be removed, if it cannot. */
@@ -837,50 +676,19 @@ function PersonRow({
   const tone = person.role === "admin" ? "warning" : "info";
 
   return (
-    <div style={lastRow(last)}>
+    <div className={ROW}>
       <span
         aria-hidden
-        style={{
-          width: 32,
-          height: 32,
-          flex: "none",
-          borderRadius: "50%",
-          display: "grid",
-          placeItems: "center",
-          fontSize: 11,
-          fontWeight: 700,
-          background: `var(--ny-${tone}-subtle)`,
-          color: `var(--ny-${tone}-text)`,
-        }}
+        className={cn(
+          "grid size-8 flex-none place-items-center rounded-full border text-xs font-bold",
+          toneClasses[tone].soft,
+        )}
       >
         {initials}
       </span>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div
-          style={{
-            fontSize: 12.5,
-            fontWeight: 600,
-            color: "var(--ny-text)",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {person.name}
-        </div>
-        <div
-          style={{
-            fontSize: 11,
-            fontFamily: "var(--ny-font-mono)",
-            color: "var(--ny-text-subtle)",
-            marginTop: 2,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {person.email}
-        </div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-xs font-semibold">{person.name}</div>
+        <div className="mt-0.5 truncate text-xs text-muted-foreground">{person.email}</div>
       </div>
       {/* `strong` only for a role that carries authority; an ordinary member
           gets the quiet variant, so the eye lands on the exceptions. */}
@@ -899,12 +707,10 @@ function PersonRow({
 
 function AgentMemberRow({
   agent,
-  last,
   onRemove,
   busy,
 }: {
   agent: ChannelAgentMember;
-  last: boolean;
   onRemove: () => void;
   busy: boolean;
 }) {
@@ -914,63 +720,26 @@ function AgentMemberRow({
   const statusEntry = agentStatusConfig[agent.status as AgentStatus];
 
   return (
-    <div style={lastRow(last)}>
-      <span style={{ position: "relative", flex: "none" }}>
+    <div className={ROW}>
+      <span className="relative flex-none">
         <span
           aria-hidden
-          style={{
-            width: 32,
-            height: 32,
-            borderRadius: 8,
-            background: "var(--ny-surface-raised)",
-            border: "1px solid var(--ny-accent-border)",
-            display: "grid",
-            placeItems: "center",
-            fontFamily: "var(--ny-font-mono)",
-            fontSize: 11,
-            fontWeight: 700,
-            color: "var(--ny-accent-text)",
-          }}
+          className="grid size-8 place-items-center rounded-lg border border-primary bg-muted text-xs font-bold text-primary"
         >
           {initials}
         </span>
         <span
           aria-hidden
           title={`${agent.status} container`}
-          style={{
-            position: "absolute",
-            right: -2,
-            bottom: -2,
-            width: 10,
-            height: 10,
-            borderRadius: "50%",
-            background: toneVar(statusEntry?.tone ?? "neutral"),
-            border: "2px solid var(--ny-surface)",
-          }}
+          className={cn(
+            "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-popover",
+            toneClasses[statusEntry?.tone ?? "neutral"].dot,
+          )}
         />
       </span>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div
-          style={{
-            fontFamily: "var(--ny-font-mono)",
-            fontSize: 12.5,
-            fontWeight: 600,
-            color: "var(--ny-text)",
-          }}
-        >
-          @{agent.handle}
-        </div>
-        <div
-          style={{
-            fontSize: 11,
-            fontFamily: "var(--ny-font-mono)",
-            color: "var(--ny-text-subtle)",
-            marginTop: 2,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
+      <div className="min-w-0 flex-1">
+        <div className="text-xs font-semibold">@{agent.handle}</div>
+        <div className="mt-0.5 truncate text-xs text-muted-foreground">
           {agent.statusLine ?? agent.status}
         </div>
       </div>

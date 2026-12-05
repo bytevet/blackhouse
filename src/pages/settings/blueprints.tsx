@@ -1,30 +1,51 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { HugeiconsIcon } from "@hugeicons/react";
 import {
-  Database,
-  FileSearch,
-  GitPullRequest,
-  Hammer,
-  Plus,
-  ScrollText,
-  SquarePen,
-  SquareDashed,
-  Trash2,
-} from "lucide-react";
+  DatabaseIcon,
+  Delete02Icon,
+  FileSearchIcon,
+  GitPullRequestIcon,
+  Note01Icon,
+  PencilEdit02Icon,
+  PlusSignIcon,
+  SquareDashedIcon,
+  Wrench01Icon,
+} from "@hugeicons/core-free-icons";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
-  Alert,
-  Badge,
-  Button,
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardFooter } from "@/components/ui/card";
+import {
   Dialog,
-  Field,
-  Input,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
   Select,
-  Spinner,
-  Switch,
-  Text,
-  Textarea,
-  VisuallyHidden,
-} from "@notyet.im/ui";
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { toneClasses } from "@/lib/agent-status";
 import { client, unwrap } from "@/lib/api";
 import { useResource } from "@/hooks/use-resource";
 import { useSession } from "@/lib/auth-client";
@@ -109,13 +130,13 @@ const EMPTY_DRAFT: DraftState = {
 function cliIcon(cli: string) {
   switch (cli) {
     case "claude-code":
-      return <FileSearch size={17} strokeWidth={1.8} />;
+      return FileSearchIcon;
     case "codex":
-      return <GitPullRequest size={17} strokeWidth={1.8} />;
+      return GitPullRequestIcon;
     case "antigravity":
-      return <Database size={17} strokeWidth={1.8} />;
+      return DatabaseIcon;
     default:
-      return <SquareDashed size={17} strokeWidth={1.8} />;
+      return SquareDashedIcon;
   }
 }
 
@@ -151,15 +172,6 @@ function buildState(status: string | null): BuildState {
   return status && status in buildTone ? (status as BuildState) : "none";
 }
 
-const metaChip = {
-  fontFamily: "var(--ny-font-mono)",
-  fontSize: 10.5,
-  color: "var(--ny-text-subtle)",
-  border: "1px solid var(--ny-border)",
-  borderRadius: 5,
-  padding: "1px 6px",
-};
-
 /**
  * The build outcome, at the density a card footer can afford: the chip, plus
  * the one detail the state raises a question about. A failure asks "why?", so
@@ -173,17 +185,18 @@ function BuildStatus({ row, onShowLog }: { row: BlueprintRow; onShowLog: () => v
 
   return (
     <>
-      <Badge tone={buildTone[state]} variant="subtle" size="sm">
+      <Badge variant="outline" className={toneClasses[buildTone[state]].soft}>
         {t(`blueprints.build.${state}` as const)}
       </Badge>
-      {state === "building" && <Spinner size="sm" label={t("blueprints.build.building")} />}
+      {state === "building" && <Spinner aria-label={t("blueprints.build.building")} />}
       {state === "success" && row.lastBuiltAt && (
-        <Text size="xs" tone="subtle" truncate style={{ minWidth: 0 }}>
+        <span className="min-w-0 truncate text-xs text-muted-foreground">
           {t("blueprints.builtWhen", { when: timeAgo(row.lastBuiltAt) })}
-        </Text>
+        </span>
       )}
       {state === "error" && (
-        <Button variant="ghost" size="sm" iconStart={<ScrollText size={12} />} onClick={onShowLog}>
+        <Button variant="ghost" size="xs" onClick={onShowLog}>
+          <HugeiconsIcon icon={Note01Icon} className="size-3" />
           {t("blueprints.viewLog")}
         </Button>
       )}
@@ -204,23 +217,19 @@ function ServiceToggle({
   help: string;
 }) {
   return (
-    <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
-      <div style={{ flex: "none", marginTop: 1 }}>
+    <div className="flex items-start gap-2.5">
+      <div className="mt-0.5 flex-none">
         <Switch
           size="sm"
           checked={checked}
-          onChange={onChange}
+          onCheckedChange={onChange}
           // The visible name is to the right; this is the control's own.
-          label={<VisuallyHidden>{title}</VisuallyHidden>}
+          aria-label={title}
         />
       </div>
-      <div style={{ minWidth: 0 }}>
-        <Text as="div" size="sm">
-          {title}
-        </Text>
-        <Text as="div" size="xs" tone="subtle" style={{ marginTop: 2, lineHeight: 1.45 }}>
-          {help}
-        </Text>
+      <div className="min-w-0">
+        <div className="text-sm">{title}</div>
+        <div className="mt-0.5 text-xs leading-normal text-muted-foreground">{help}</div>
       </div>
     </div>
   );
@@ -321,19 +330,24 @@ export function BlueprintsPage() {
     }
   }
 
+  const cliItems = PRESET_OPTIONS.map((preset) => ({
+    value: preset.id,
+    label: preset.displayName,
+  }));
+  const policyItems = EGRESS_POLICIES.map((policy) => ({
+    value: policy,
+    label: t(`blueprints.policy.${policy}` as const),
+  }));
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <div className="flex flex-col gap-5">
       <SettingsHeader
         title={t("blueprints.title")}
         description={t("blueprints.description")}
         action={
           isAdmin ? (
-            <Button
-              variant="primary"
-              size="sm"
-              iconStart={<Plus size={14} />}
-              onClick={() => setDraft(EMPTY_DRAFT)}
-            >
+            <Button size="sm" onClick={() => setDraft(EMPTY_DRAFT)}>
+              <HugeiconsIcon icon={PlusSignIcon} className="size-4" />
               {t("blueprints.new")}
             </Button>
           ) : undefined
@@ -341,123 +355,66 @@ export function BlueprintsPage() {
       />
 
       {(blueprints.error || actionError) && (
-        <Alert tone="danger" title={t("blueprints.failed")} onDismiss={() => setActionError(null)}>
-          {actionError ?? blueprints.error}
+        <Alert variant="destructive">
+          <AlertTitle>{t("blueprints.failed")}</AlertTitle>
+          <AlertDescription>{actionError ?? blueprints.error}</AlertDescription>
+          <AlertAction>
+            <Button variant="ghost" size="xs" onClick={() => setActionError(null)}>
+              {t("common.close")}
+            </Button>
+          </AlertAction>
         </Alert>
       )}
 
       {blueprints.loading && !blueprints.data ? (
-        <div style={{ display: "grid", placeItems: "center", padding: 40 }} aria-busy="true">
-          <Spinner label={t("common.loading")} />
+        <div className="grid place-items-center p-10" aria-busy="true">
+          <Spinner aria-label={t("common.loading")} />
         </div>
       ) : (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))",
-            gap: 14,
-          }}
-        >
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {(blueprints.data ?? []).map((bp) => (
-            <div
-              key={bp.id}
-              data-testid={`blueprint-card-${bp.id}`}
-              style={{
-                border: "1px solid var(--ny-border)",
-                borderRadius: 12,
-                background: "var(--ny-surface)",
-                overflow: "hidden",
-                display: "flex",
-                flexDirection: "column",
-              }}
-            >
-              <div style={{ padding: "14px 15px 12px", flex: 1 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
-                  <span
-                    style={{
-                      width: 34,
-                      height: 34,
-                      flex: "none",
-                      borderRadius: 9,
-                      background: "var(--ny-surface-sunken)",
-                      border: "1px solid var(--ny-border)",
-                      display: "grid",
-                      placeItems: "center",
-                      color: "var(--ny-text-muted)",
-                    }}
-                  >
-                    {cliIcon(bp.cli)}
+            <Card key={bp.id} size="sm" data-testid={`blueprint-card-${bp.id}`}>
+              <CardContent className="flex flex-1 flex-col gap-2.5">
+                <div className="flex items-center gap-2.5">
+                  <span className="grid size-9 flex-none place-items-center rounded-xl bg-muted text-muted-foreground">
+                    <HugeiconsIcon icon={cliIcon(bp.cli)} className="size-4" />
                   </span>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div
-                      style={{
-                        fontFamily: "var(--ny-font-mono)",
-                        fontSize: 13.5,
-                        fontWeight: 700,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {bp.name}
-                    </div>
-                    <div
-                      style={{
-                        fontFamily: "var(--ny-font-mono)",
-                        fontSize: 10.5,
-                        color: "var(--ny-info-text)",
-                        marginTop: 1,
-                      }}
-                    >
-                      {bp.cli}
-                    </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-bold">{bp.name}</div>
+                    <div className="text-xs text-muted-foreground">{bp.cli}</div>
                   </div>
                 </div>
 
-                <div style={{ marginTop: 10, minHeight: 34 }}>
-                  <Text size="xs" tone="subtle" style={{ lineHeight: 1.45 }}>
-                    {bp.description ?? t("blueprints.noDescription")}
-                  </Text>
-                </div>
+                <p className="min-h-8 text-xs leading-normal text-muted-foreground">
+                  {bp.description ?? t("blueprints.noDescription")}
+                </p>
 
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
-                  <span style={metaChip}>{bp.image ?? t("blueprints.builtImage")}</span>
-                  <span style={metaChip}>{bp.sandboxRuntime}</span>
-                  <span style={metaChip}>{bp.egressPolicy}</span>
-                  {bp.enableIde && <span style={metaChip}>ide</span>}
-                  {bp.enableBrowser && <span style={metaChip}>browser</span>}
+                <div className="flex flex-wrap gap-1.5">
+                  <Badge variant="outline">{bp.image ?? t("blueprints.builtImage")}</Badge>
+                  <Badge variant="outline">{bp.sandboxRuntime}</Badge>
+                  <Badge variant="outline">{bp.egressPolicy}</Badge>
+                  {bp.enableIde && <Badge variant="outline">ide</Badge>}
+                  {bp.enableBrowser && <Badge variant="outline">browser</Badge>}
                 </div>
-              </div>
+              </CardContent>
 
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: 6,
-                  padding: "9px 15px",
-                  borderTop: "1px solid var(--ny-border)",
-                  background: "var(--ny-surface-sunken)",
-                }}
-              >
+              <CardFooter className="flex-wrap gap-1.5 border-t">
                 <BuildStatus row={bp} onShowLog={() => setLogId(bp.id)} />
                 {isAdmin && (
-                  <span style={{ marginLeft: "auto", display: "flex", gap: 4 }}>
+                  <span className="ml-auto flex gap-1">
                     <Button
-                      iconOnly
-                      label={t("blueprints.buildImage")}
                       variant="ghost"
-                      size="sm"
+                      size="icon-sm"
+                      aria-label={t("blueprints.buildImage")}
                       disabled={busy || buildState(bp.imageBuildStatus) === "building"}
                       onClick={() => void build(bp)}
                     >
-                      <Hammer size={13} />
+                      <HugeiconsIcon icon={Wrench01Icon} className="size-4" />
                     </Button>
                     <Button
-                      iconOnly
-                      label={t("common.edit")}
                       variant="ghost"
-                      size="sm"
+                      size="icon-sm"
+                      aria-label={t("common.edit")}
                       onClick={() =>
                         setDraft({
                           id: bp.id,
@@ -472,44 +429,30 @@ export function BlueprintsPage() {
                         })
                       }
                     >
-                      <SquarePen size={13} />
+                      <HugeiconsIcon icon={PencilEdit02Icon} className="size-4" />
                     </Button>
                     <Button
-                      iconOnly
-                      label={t("common.delete")}
                       variant="ghost"
-                      size="sm"
+                      size="icon-sm"
+                      aria-label={t("common.delete")}
                       onClick={() => setConfirmDelete(bp)}
                     >
-                      <Trash2 size={13} />
+                      <HugeiconsIcon icon={Delete02Icon} className="size-4" />
                     </Button>
                   </span>
                 )}
-              </div>
-            </div>
+              </CardFooter>
+            </Card>
           ))}
 
           {isAdmin && (
             <button
               type="button"
               onClick={() => setDraft(EMPTY_DRAFT)}
-              style={{
-                border: "1px dashed var(--ny-border-strong)",
-                borderRadius: 12,
-                background: "transparent",
-                display: "grid",
-                placeItems: "center",
-                minHeight: 150,
-                color: "var(--ny-text-subtle)",
-                cursor: "pointer",
-                fontFamily: "var(--ny-font-mono)",
-                fontSize: 12,
-              }}
+              className="grid min-h-36 cursor-pointer place-items-center rounded-4xl border border-dashed border-border text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
             >
-              <span
-                style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}
-              >
-                <Plus size={20} />
+              <span className="flex flex-col items-center gap-2">
+                <HugeiconsIcon icon={PlusSignIcon} className="size-5" />
                 {t("blueprints.new")}
               </span>
             </button>
@@ -518,228 +461,247 @@ export function BlueprintsPage() {
       )}
 
       {/* Create / edit */}
-      <Dialog
-        open={draft !== null}
-        onClose={() => setDraft(null)}
-        size="lg"
-        title={draft?.id ? t("blueprints.edit") : t("blueprints.new")}
-        description={t("blueprints.dialogDescription")}
-        footer={
-          <>
+      <Dialog open={draft !== null} onOpenChange={(open) => !open && setDraft(null)}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{draft?.id ? t("blueprints.edit") : t("blueprints.new")}</DialogTitle>
+            <DialogDescription>{t("blueprints.dialogDescription")}</DialogDescription>
+          </DialogHeader>
+          {draft && (
+            <div className="flex flex-col gap-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="blueprint-name">{t("blueprints.name")}</FieldLabel>
+                  <Input
+                    id="blueprint-name"
+                    required
+                    value={draft.name}
+                    onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                    placeholder="repo-summariser"
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel>{t("blueprints.cli")}</FieldLabel>
+                  <Select
+                    items={cliItems}
+                    value={draft.cli}
+                    onValueChange={(cli) => {
+                      if (!cli) return;
+                      // Switching CLI re-seeds the command: it is the sidecar
+                      // adapter key *and* the process the entrypoint execs, so a
+                      // stale command from the previous CLI would never start.
+                      setDraft({
+                        ...draft,
+                        cli: cli as PresetId,
+                        agentCommand: AGENT_PRESETS[cli as PresetId].agentCommand,
+                      });
+                    }}
+                  >
+                    <SelectTrigger className="w-full" aria-label={t("blueprints.cli")}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {cliItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FieldDescription>{t("blueprints.cliHelp")}</FieldDescription>
+                </Field>
+              </div>
+
+              <Field>
+                <FieldLabel htmlFor="blueprint-command">{t("blueprints.agentCommand")}</FieldLabel>
+                <Input
+                  id="blueprint-command"
+                  value={draft.agentCommand}
+                  onChange={(e) => setDraft({ ...draft, agentCommand: e.target.value })}
+                  placeholder="claude --dangerously-skip-permissions"
+                />
+                <FieldDescription>{t("blueprints.agentCommandHelp")}</FieldDescription>
+              </Field>
+
+              <Field>
+                <FieldLabel>{t("blueprints.egressPolicy")}</FieldLabel>
+                <Select
+                  items={policyItems}
+                  value={draft.egressPolicy}
+                  onValueChange={(egressPolicy) => {
+                    if (egressPolicy)
+                      setDraft({ ...draft, egressPolicy: egressPolicy as EgressPolicy });
+                  }}
+                >
+                  <SelectTrigger className="w-full" aria-label={t("blueprints.egressPolicy")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {policyItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FieldDescription>{t("blueprints.egressPolicyHelp")}</FieldDescription>
+              </Field>
+
+              {/* Not a dismissible aside: `open` is the one policy under which
+                  nothing below is consulted, and the list stays editable so a
+                  blueprint can be moved back off `open` without retyping it. */}
+              {draft.egressPolicy === "open" && (
+                <Alert className={toneClasses.warning.soft}>
+                  <AlertDescription className="text-current">
+                    {t("blueprints.egressOpenWarning")}
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              <Field>
+                <FieldLabel>{t("blueprints.egressAllowlist")}</FieldLabel>
+                <AllowlistEditor
+                  hosts={draft.egressAllowlist}
+                  empty={t("blueprints.egressAllowlistEmpty")}
+                  label={t("blueprints.egressAllowlistLabel")}
+                  onAdd={(host) =>
+                    setDraft({ ...draft, egressAllowlist: [...draft.egressAllowlist, host] })
+                  }
+                  onRemove={(_host, index) =>
+                    setDraft({
+                      ...draft,
+                      egressAllowlist: draft.egressAllowlist.filter((_, i) => i !== index),
+                    })
+                  }
+                />
+                <FieldDescription>{t("blueprints.egressAllowlistHelp")}</FieldDescription>
+              </Field>
+
+              {/* Deliberately not a `Field`: two controls under one label would
+                  leave the label pointing at whichever switch came first. */}
+              <div>
+                <div className="text-sm font-semibold">{t("blueprints.services")}</div>
+                <p className="mt-1 text-xs leading-normal text-muted-foreground">
+                  {t("blueprints.servicesHelp")}
+                </p>
+                <div className="mt-2.5 flex flex-col gap-2.5">
+                  <ServiceToggle
+                    checked={draft.enableIde}
+                    onChange={(enableIde) => setDraft({ ...draft, enableIde })}
+                    title={t("blueprints.enableIde")}
+                    help={t("blueprints.enableIdeHelp")}
+                  />
+                  <ServiceToggle
+                    checked={draft.enableBrowser}
+                    onChange={(enableBrowser) => setDraft({ ...draft, enableBrowser })}
+                    title={t("blueprints.enableBrowser")}
+                    help={t("blueprints.enableBrowserHelp")}
+                  />
+                </div>
+              </div>
+
+              <Field>
+                <FieldLabel htmlFor="blueprint-dockerfile">{t("blueprints.dockerfile")}</FieldLabel>
+                <Textarea
+                  id="blueprint-dockerfile"
+                  value={draft.dockerfileContent}
+                  onChange={(e) => setDraft({ ...draft, dockerfileContent: e.target.value })}
+                  rows={10}
+                  className="text-xs"
+                  placeholder="FROM node:24-slim"
+                />
+                <FieldDescription>{t("blueprints.dockerfileHelp")}</FieldDescription>
+              </Field>
+
+              <div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void loadDefaultDockerfile(draft.cli)}
+                >
+                  {t("blueprints.loadDefault")}
+                </Button>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
             <Button variant="ghost" onClick={() => setDraft(null)}>
               {t("common.cancel")}
             </Button>
-            <Button variant="primary" loading={busy} onClick={() => void save()}>
+            <Button disabled={busy} onClick={() => void save()}>
+              {busy && <Spinner />}
               {draft?.id ? t("common.save") : t("common.create")}
             </Button>
-          </>
-        }
-      >
-        {draft && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <div className="bh-form-pair">
-              <Field label={t("blueprints.name")} required>
-                <Input
-                  value={draft.name}
-                  onChange={(v) => setDraft({ ...draft, name: v })}
-                  placeholder="repo-summariser"
-                />
-              </Field>
-              <Field label={t("blueprints.cli")} help={t("blueprints.cliHelp")}>
-                <Select
-                  value={draft.cli}
-                  label={t("blueprints.cli")}
-                  onChange={(cli) =>
-                    // Switching CLI re-seeds the command: it is the sidecar
-                    // adapter key *and* the process the entrypoint execs, so a
-                    // stale command from the previous CLI would never start.
-                    setDraft({
-                      ...draft,
-                      cli,
-                      agentCommand: AGENT_PRESETS[cli].agentCommand,
-                    })
-                  }
-                  options={PRESET_OPTIONS.map((preset) => ({
-                    value: preset.id,
-                    label: preset.displayName,
-                  }))}
-                />
-              </Field>
-            </div>
-
-            <Field label={t("blueprints.agentCommand")} help={t("blueprints.agentCommandHelp")}>
-              <Input
-                value={draft.agentCommand}
-                onChange={(v) => setDraft({ ...draft, agentCommand: v })}
-                placeholder="claude --dangerously-skip-permissions"
-              />
-            </Field>
-
-            <Field label={t("blueprints.egressPolicy")} help={t("blueprints.egressPolicyHelp")}>
-              <Select
-                value={draft.egressPolicy}
-                label={t("blueprints.egressPolicy")}
-                onChange={(egressPolicy) => setDraft({ ...draft, egressPolicy })}
-                options={EGRESS_POLICIES.map((policy) => ({
-                  value: policy,
-                  label: t(`blueprints.policy.${policy}` as const),
-                }))}
-              />
-            </Field>
-
-            {/* Not a dismissible aside: `open` is the one policy under which
-                nothing below is consulted, and the list stays editable so a
-                blueprint can be moved back off `open` without retyping it. */}
-            {draft.egressPolicy === "open" && (
-              <Alert tone="warning">{t("blueprints.egressOpenWarning")}</Alert>
-            )}
-
-            <Field
-              label={t("blueprints.egressAllowlist")}
-              help={t("blueprints.egressAllowlistHelp")}
-            >
-              <AllowlistEditor
-                hosts={draft.egressAllowlist}
-                empty={t("blueprints.egressAllowlistEmpty")}
-                label={t("blueprints.egressAllowlistLabel")}
-                onAdd={(host) =>
-                  setDraft({ ...draft, egressAllowlist: [...draft.egressAllowlist, host] })
-                }
-                onRemove={(_host, index) =>
-                  setDraft({
-                    ...draft,
-                    egressAllowlist: draft.egressAllowlist.filter((_, i) => i !== index),
-                  })
-                }
-              />
-            </Field>
-
-            {/* Deliberately not a `Field`: two controls under one label would
-                leave the label pointing at whichever switch came first. */}
-            <div>
-              <Text as="div" size="sm" weight="semibold">
-                {t("blueprints.services")}
-              </Text>
-              <Text as="div" size="xs" tone="subtle" style={{ marginTop: 3, lineHeight: 1.5 }}>
-                {t("blueprints.servicesHelp")}
-              </Text>
-              <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 10 }}>
-                <ServiceToggle
-                  checked={draft.enableIde}
-                  onChange={(enableIde) => setDraft({ ...draft, enableIde })}
-                  title={t("blueprints.enableIde")}
-                  help={t("blueprints.enableIdeHelp")}
-                />
-                <ServiceToggle
-                  checked={draft.enableBrowser}
-                  onChange={(enableBrowser) => setDraft({ ...draft, enableBrowser })}
-                  title={t("blueprints.enableBrowser")}
-                  help={t("blueprints.enableBrowserHelp")}
-                />
-              </div>
-            </div>
-
-            <Field label={t("blueprints.dockerfile")} help={t("blueprints.dockerfileHelp")}>
-              <Textarea
-                value={draft.dockerfileContent}
-                onChange={(v) => setDraft({ ...draft, dockerfileContent: v })}
-                rows={10}
-                size="sm"
-                placeholder="FROM node:24-slim"
-              />
-            </Field>
-
-            <div>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => void loadDefaultDockerfile(draft.cli)}
-              >
-                {t("blueprints.loadDefault")}
-              </Button>
-            </div>
-          </div>
-        )}
+          </DialogFooter>
+        </DialogContent>
       </Dialog>
 
       {/* Build log */}
-      <Dialog
-        open={logRow !== null}
-        onClose={() => setLogId(null)}
-        size="lg"
-        title={t("blueprints.buildLog")}
-        description={
-          logRow ? t("blueprints.buildLogDescription", { name: logRow.name }) : undefined
-        }
-        footer={
-          <Button variant="ghost" onClick={() => setLogId(null)}>
-            {t("common.close")}
-          </Button>
-        }
-      >
-        {logRow &&
-          (logRow.imageBuildLog?.trim() ? (
-            <pre
-              className="bh-scroll"
-              data-testid="blueprint-build-log"
-              tabIndex={0}
-              aria-label={t("blueprints.buildLog")}
-              style={{
-                margin: 0,
-                maxHeight: "min(52vh, 420px)",
-                overflow: "auto",
-                padding: "12px 14px",
-                background: "var(--ny-surface-sunken)",
-                border: "1px solid var(--ny-border)",
-                borderRadius: 9,
-                fontFamily: "var(--ny-font-mono)",
-                fontSize: 12,
-                lineHeight: 1.55,
-                color: "var(--ny-text)",
-                // Docker writes one long line as readily as a hundred short
-                // ones, and the failure is usually the long one. `pre-wrap`
-                // keeps the newlines that are there; `anywhere` breaks a run
-                // with nothing to break on — an image digest, a path — instead
-                // of letting it push the dialog sideways.
-                whiteSpace: "pre-wrap",
-                overflowWrap: "anywhere",
-              }}
-            >
-              {logRow.imageBuildLog}
-            </pre>
-          ) : (
-            // A build that failed before the daemon said anything still has to
-            // account for itself; an empty box would read as a UI fault.
-            <Text size="sm" tone="subtle">
-              {t("blueprints.buildLogEmpty")}
-            </Text>
-          ))}
+      <Dialog open={logRow !== null} onOpenChange={(open) => !open && setLogId(null)}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{t("blueprints.buildLog")}</DialogTitle>
+            {logRow && (
+              <DialogDescription>
+                {t("blueprints.buildLogDescription", { name: logRow.name })}
+              </DialogDescription>
+            )}
+          </DialogHeader>
+          {logRow &&
+            (logRow.imageBuildLog?.trim() ? (
+              // Docker writes one long line as readily as a hundred short
+              // ones, and the failure is usually the long one. `pre-wrap`
+              // keeps the newlines that are there; `wrap-anywhere` breaks a run
+              // with nothing to break on — an image digest, a path — instead
+              // of letting it push the dialog sideways.
+              <pre
+                data-testid="blueprint-build-log"
+                tabIndex={0}
+                aria-label={t("blueprints.buildLog")}
+                className="m-0 max-h-[min(52vh,420px)] overflow-auto rounded-xl border border-border bg-muted px-3.5 py-3 text-xs leading-relaxed whitespace-pre-wrap text-foreground wrap-anywhere outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                {logRow.imageBuildLog}
+              </pre>
+            ) : (
+              // A build that failed before the daemon said anything still has to
+              // account for itself; an empty box would read as a UI fault.
+              <p className="text-sm text-muted-foreground">{t("blueprints.buildLogEmpty")}</p>
+            ))}
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setLogId(null)}>
+              {t("common.close")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
       </Dialog>
 
       {/* Delete confirmation */}
-      <Dialog
+      <AlertDialog
         open={confirmDelete !== null}
-        onClose={() => setConfirmDelete(null)}
-        size="sm"
-        title={t("blueprints.deleteTitle")}
-        description={
-          confirmDelete ? t("blueprints.deleteBody", { name: confirmDelete.name }) : undefined
-        }
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setConfirmDelete(null)}>
-              {t("common.cancel")}
-            </Button>
+        onOpenChange={(open) => !open && setConfirmDelete(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("blueprints.deleteTitle")}</AlertDialogTitle>
+            {confirmDelete && (
+              <AlertDialogDescription>
+                {t("blueprints.deleteBody", { name: confirmDelete.name })}
+              </AlertDialogDescription>
+            )}
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
             <Button
-              variant="danger"
-              loading={busy}
+              variant="destructive"
+              disabled={busy}
               onClick={() => confirmDelete && void destroy(confirmDelete)}
             >
+              {busy && <Spinner />}
               {t("common.delete")}
             </Button>
-          </>
-        }
-      />
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

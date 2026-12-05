@@ -1,8 +1,20 @@
 import type { ReactNode } from "react";
-import { Button, Dialog } from "@notyet.im/ui";
-import { TriangleAlert } from "lucide-react";
-import { toneBorderVar, toneSubtleVar } from "./status-pill";
-import type { StatusTone } from "@/lib/agent-status";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Alert02Icon } from "@hugeicons/core-free-icons";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
+import { toneClasses, type StatusTone } from "@/lib/agent-status";
 
 /**
  * Confirmation for the three actions on this page that destroy something a
@@ -43,56 +55,35 @@ export function ConfirmDialog({
   busy = false,
 }: ConfirmDialogProps) {
   return (
-    <Dialog open={open} onClose={onClose} title={title} description={description} size="sm">
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <AlertDialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          {description && <AlertDialogDescription>{description}</AlertDialogDescription>}
+        </AlertDialogHeader>
         {consequence && (
-          <div
-            style={{
-              display: "flex",
-              gap: 10,
-              alignItems: "flex-start",
-              border: `1px solid ${toneBorderVar(tone)}`,
-              background: toneSubtleVar(tone),
-              borderRadius: 9,
-              padding: "10px 12px",
-            }}
+          <Alert
+            variant={tone === "danger" ? "destructive" : "default"}
+            className={cn(tone !== "danger" && toneClasses[tone].soft)}
           >
-            <TriangleAlert
-              size={16}
-              strokeWidth={2}
-              aria-hidden="true"
-              style={{
-                flex: "none",
-                marginTop: 1,
-                color: tone === "neutral" ? "var(--ny-text-subtle)" : `var(--ny-${tone}-text)`,
-              }}
-            />
-            <span
-              style={{
-                fontSize: 12.5,
-                lineHeight: 1.5,
-                color: tone === "neutral" ? "var(--ny-text-muted)" : `var(--ny-${tone}-text)`,
-              }}
-            >
+            <HugeiconsIcon icon={Alert02Icon} aria-hidden="true" />
+            <AlertDescription className={cn(tone !== "danger" && "text-current")}>
               {consequence}
-            </span>
-          </div>
+            </AlertDescription>
+          </Alert>
         )}
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <Button variant="ghost" size="md" onClick={onClose}>
-            {cancelLabel}
-          </Button>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
           <Button
-            variant={tone === "danger" ? "danger" : "primary"}
-            size="md"
-            loading={busy}
+            variant={tone === "danger" ? "destructive" : "default"}
             disabled={busy}
             onClick={onConfirm}
           >
+            {busy && <Spinner />}
             {confirmLabel}
           </Button>
-        </div>
-      </div>
-    </Dialog>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

@@ -1,4 +1,6 @@
-import { agentActivityConfig, toneTextVar } from "@/lib/agent-status";
+import { Badge } from "@/components/ui/badge";
+import { agentActivityConfig, toneClasses } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
 import type { AgentActivity } from "@/db/schema";
 
 /**
@@ -17,27 +19,18 @@ export function ActivityPill({
   size?: "sm" | "md";
 }) {
   const entry = agentActivityConfig[activity];
-  const neutral = entry.tone === "neutral";
 
   return (
-    <span
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 4,
-        flex: "none",
-        fontFamily: "var(--ny-font-mono)",
-        fontSize: size === "sm" ? 9.5 : 10,
-        fontWeight: neutral ? 400 : 600,
-        lineHeight: "16px",
-        padding: "0 6px",
-        borderRadius: 20,
-        color: toneTextVar(entry.tone),
-        background: neutral ? "transparent" : `var(--ny-${entry.tone}-subtle)`,
-        border: `1px solid ${neutral ? "var(--ny-border)" : `var(--ny-${entry.tone}-border)`}`,
-      }}
+    <Badge
+      variant="outline"
+      className={cn(
+        "flex-none",
+        size === "sm" ? "h-4 px-1.5 text-[10px]" : "text-[11px]",
+        entry.tone === "neutral" ? "font-normal" : "font-semibold",
+        toneClasses[entry.tone].soft,
+      )}
     >
       {activity}
-    </span>
+    </Badge>
   );
 }

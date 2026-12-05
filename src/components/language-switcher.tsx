@@ -1,7 +1,14 @@
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Languages } from "lucide-react";
-import { Popover } from "@notyet.im/ui";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { LanguagesIcon } from "@hugeicons/core-free-icons";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 interface LangOption {
   code: string;
@@ -17,77 +24,32 @@ const LANGUAGES: LangOption[] = [
  * Locale picker. Persists through the browser-language-detector's
  * localStorage cache, so a refresh keeps the selection.
  *
- * NotYet ships no dropdown-menu primitive, so this is a `Popover` holding a
- * plain button list. The distinction the library draws is deliberate — a menu
- * is interactive content, which is exactly what `Popover` is for, whereas
- * `Select` is a form control and would submit rather than act.
- *
- * The trigger is a bare `<button>`, not NotYet's `Button`: `Popover` clones
- * `aria-expanded` and `aria-controls` onto its child, and a component that
- * does not spread unknown props silently drops them. It is sized and coloured
- * to match `ThemeToggle`, which it always sits beside.
+ * A menu rather than a `Select`: choosing a language is an action, not a form
+ * value to submit. The trigger matches `ThemeToggle`, which it always sits
+ * beside.
  */
 export function LanguageSwitcher() {
   const { i18n, t } = useTranslation();
-  const [open, setOpen] = useState(false);
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={setOpen}
-      placement="top"
-      content={
-        <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 120 }}>
-          {LANGUAGES.map((lang) => {
-            const active = i18n.resolvedLanguage === lang.code;
-            return (
-              <button
-                key={lang.code}
-                type="button"
-                onClick={() => {
-                  void i18n.changeLanguage(lang.code);
-                  setOpen(false);
-                }}
-                style={{
-                  appearance: "none",
-                  border: "none",
-                  textAlign: "left",
-                  cursor: "pointer",
-                  borderRadius: 7,
-                  padding: "6px 10px",
-                  fontSize: 13,
-                  fontFamily: "var(--ny-font-sans)",
-                  background: active ? "var(--ny-surface-selected)" : "transparent",
-                  color: active ? "var(--ny-text)" : "var(--ny-text-muted)",
-                  fontWeight: active ? 600 : 400,
-                }}
-              >
-                {lang.label}
-              </button>
-            );
-          })}
-        </div>
-      }
-    >
-      <button
-        type="button"
-        aria-label={t("nav.language")}
-        style={{
-          width: "var(--ny-control-height-md)",
-          height: "var(--ny-control-height-md)",
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          padding: 0,
-          borderRadius: "var(--ny-radius-lg)",
-          border: "1px solid var(--ny-border)",
-          background: "var(--ny-surface)",
-          color: "var(--ny-text-muted)",
-          cursor: "pointer",
-        }}
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<Button variant="ghost" size="icon-sm" aria-label={t("nav.language")} />}
       >
-        <Languages size={15} strokeWidth={2} />
-      </button>
-    </Popover>
+        <HugeiconsIcon icon={LanguagesIcon} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-auto min-w-36">
+        <DropdownMenuRadioGroup
+          value={i18n.resolvedLanguage}
+          onValueChange={(code: string) => void i18n.changeLanguage(code)}
+        >
+          {LANGUAGES.map((lang) => (
+            <DropdownMenuRadioItem key={lang.code} value={lang.code}>
+              {lang.label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

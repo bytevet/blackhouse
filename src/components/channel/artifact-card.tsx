@@ -1,28 +1,29 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
-  AppWindow,
-  Download,
-  ExternalLink,
-  FileQuestion,
-  FileText,
-  Link2,
-  Maximize2,
-  Type,
-} from "lucide-react";
+  BrowserIcon,
+  Download01Icon,
+  File01Icon,
+  FileUnknownIcon,
+  Link01Icon,
+  LinkSquare02Icon,
+  Maximize01Icon,
+  TextFontIcon,
+} from "@hugeicons/core-free-icons";
 import type { ArtifactKind } from "@/db/schema";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { toneClasses } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
 import { fileSize } from "./format";
 import type { ArtifactView } from "./types";
 
-const KIND_ICON: Record<ArtifactKind, typeof AppWindow> = {
-  html: AppWindow,
-  file: FileText,
-  link: Link2,
-  text: Type,
+const KIND_ICON: Record<ArtifactKind, IconSvgElement> = {
+  html: BrowserIcon,
+  file: File01Icon,
+  link: Link01Icon,
+  text: TextFontIcon,
 };
-
-/** Collapsed and expanded preview heights, from `design/Channel View.dc.html`. */
-const COLLAPSED_H = 150;
-const EXPANDED_H = 300;
 
 /**
  * How early an off-screen card starts loading its document.
@@ -55,133 +56,65 @@ const PREFETCH_MARGIN = "300px";
 export function ArtifactCard({ artifact }: { artifact: ArtifactView }) {
   const [expanded, setExpanded] = useState(false);
   const previewId = useId();
-  const Icon = KIND_ICON[artifact.kind];
+  const icon = KIND_ICON[artifact.kind];
   const openHref = artifact.contentUrl ?? artifact.url;
 
   return (
-    <div
-      style={{
-        marginTop: 12,
-        border: "1px solid var(--ny-border)",
-        borderRadius: 12,
-        overflow: "hidden",
-        background: "var(--ny-surface)",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 9,
-          padding: "9px 12px",
-          borderBottom: "1px solid var(--ny-border)",
-          background: "var(--ny-surface-sunken)",
-          flexWrap: "wrap",
-        }}
-      >
+    <div className="mt-3 overflow-hidden rounded-xl border bg-card">
+      <div className="flex flex-wrap items-center gap-2 border-b bg-muted/50 px-3 py-2">
         <span
-          style={{
-            width: 22,
-            height: 22,
-            flex: "none",
-            borderRadius: 6,
-            display: "grid",
-            placeItems: "center",
-            background: "var(--ny-info-subtle)",
-            color: "var(--ny-info-text)",
-          }}
+          className={cn(
+            "grid size-6 shrink-0 place-items-center rounded-md border",
+            toneClasses.info.soft,
+          )}
         >
-          <Icon size={13} strokeWidth={2} />
+          <HugeiconsIcon icon={icon} className="size-3.5" />
         </span>
-        <div style={{ flex: 1, minWidth: 120 }}>
-          <div
-            style={{
-              fontSize: 12.5,
-              fontWeight: 600,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
+        <div className="min-w-30 flex-1">
+          <div className="truncate text-xs font-semibold">
             {artifact.title ?? "untitled artifact"}
           </div>
-          <div
-            style={{
-              fontSize: 10.5,
-              color: "var(--ny-text-subtle)",
-              fontFamily: "var(--ny-font-mono)",
-            }}
-          >
+          <div className="text-[10.5px] text-muted-foreground">
             artifact · {artifact.description} · {fileSize(artifact.sizeBytes)}
           </div>
         </div>
-        <span
-          style={{
-            fontSize: 10,
-            fontFamily: "var(--ny-font-mono)",
-            color: "var(--ny-info-text)",
-            border: "1px solid var(--ny-info-border)",
-            background: "var(--ny-info-subtle)",
-            borderRadius: 5,
-            padding: "1px 6px",
-          }}
-        >
+        <Badge variant="outline" className={toneClasses.info.soft}>
           preview
-        </span>
+        </Badge>
 
         {openHref && (
-          <a
-            className="bh-hover bh-focusable"
-            href={openHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5,
-              fontSize: 11.5,
-              fontFamily: "var(--ny-font-mono)",
-              color: "var(--ny-text-muted)",
-              textDecoration: "none",
-              padding: "3px 7px",
-              borderRadius: 6,
-            }}
+          <Button
+            variant="ghost"
+            size="xs"
+            className="text-muted-foreground"
+            nativeButton={false}
+            render={<a href={openHref} target="_blank" rel="noopener noreferrer" />}
           >
-            <ExternalLink size={13} strokeWidth={2} />
+            <HugeiconsIcon icon={LinkSquare02Icon} data-icon="inline-start" />
             open full pane
-          </a>
+          </Button>
         )}
 
-        <button
-          type="button"
-          className="bh-reset bh-hover bh-focusable"
+        <Button
+          variant="ghost"
+          size="xs"
+          className="text-muted-foreground"
           aria-expanded={expanded}
           aria-controls={previewId}
           onClick={() => setExpanded((v) => !v)}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 5,
-            fontSize: 11.5,
-            fontFamily: "var(--ny-font-mono)",
-            color: "var(--ny-text-muted)",
-            cursor: "pointer",
-            padding: "3px 7px",
-            borderRadius: 6,
-          }}
         >
-          <Maximize2 size={13} strokeWidth={2} />
+          <HugeiconsIcon icon={Maximize01Icon} data-icon="inline-start" />
           {expanded ? "collapse" : "expand"}
-        </button>
+        </Button>
       </div>
 
+      {/* Expands in place, 150px to 300px. */}
       <div
         id={previewId}
-        style={{
-          height: expanded ? EXPANDED_H : COLLAPSED_H,
-          transition: "height 200ms var(--ny-ease-standard, ease)",
-          overflow: "hidden",
-        }}
+        className={cn(
+          "overflow-hidden transition-[height] duration-200",
+          expanded ? "h-[300px]" : "h-[150px]",
+        )}
       >
         <ArtifactPreview artifact={artifact} expanded={expanded} />
       </div>
@@ -243,8 +176,8 @@ function ArtifactPreview({ artifact, expanded }: { artifact: ArtifactView; expan
  * document an opaque origin; scripts still run.
  *
  * White ground regardless of theme, for the reason `result-viewer.tsx` gives:
- * the document carries no `--ny-*` tokens of its own, so a dark surface behind
- * a page that assumes a light one renders black-on-black.
+ * the document carries no theme tokens of its own, so a dark surface behind a
+ * page that assumes a light one renders black-on-black.
  *
  * Mounted lazily, and this is not a micro-optimisation. Each frame is an
  * independent document executing model-authored JavaScript; a channel with
@@ -288,7 +221,7 @@ function HtmlPreview({ src, title, expanded }: { src: string; title: string; exp
   }, [expanded]);
 
   return (
-    <div ref={hostRef} style={{ height: "100%", background: "#fff" }}>
+    <div ref={hostRef} className="h-full bg-white">
       {mounted ? (
         <iframe
           src={src}
@@ -296,7 +229,7 @@ function HtmlPreview({ src, title, expanded }: { src: string; title: string; exp
           loading="lazy"
           referrerPolicy="no-referrer"
           title={title}
-          style={{ width: "100%", height: "100%", border: 0, background: "#fff", display: "block" }}
+          className="block size-full border-0 bg-white"
         />
       ) : (
         <PreviewNote>loading preview…</PreviewNote>
@@ -344,21 +277,7 @@ function TextPreview({ src }: { src: string }) {
   }
 
   return (
-    <pre
-      className="bh-scroll"
-      style={{
-        height: "100%",
-        margin: 0,
-        padding: "12px 14px",
-        overflow: "auto",
-        fontFamily: "var(--ny-font-mono)",
-        fontSize: 11.5,
-        lineHeight: 1.6,
-        color: "var(--ny-text)",
-        whiteSpace: "pre-wrap",
-        overflowWrap: "anywhere",
-      }}
-    >
+    <pre className="m-0 h-full overflow-auto px-3.5 py-3 text-xs leading-relaxed whitespace-pre-wrap text-foreground wrap-anywhere">
       {state.text}
     </pre>
   );
@@ -368,23 +287,14 @@ function TextPreview({ src }: { src: string }) {
 function LinkPreview({ url }: { url: string }) {
   return (
     <PreviewBody>
-      <div style={{ fontSize: 12.5, fontWeight: 600 }}>{hostOf(url)}</div>
+      <div className="text-xs font-semibold">{hostOf(url)}</div>
       <a
-        className="bh-focusable"
         href={url}
         target="_blank"
         rel="noopener noreferrer"
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 6,
-          fontFamily: "var(--ny-font-mono)",
-          fontSize: 11.5,
-          color: "var(--ny-info-text)",
-          overflowWrap: "anywhere",
-        }}
+        className="inline-flex items-center gap-1.5 text-xs text-primary underline-offset-2 outline-none wrap-anywhere hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
       >
-        <ExternalLink size={13} strokeWidth={2} />
+        <HugeiconsIcon icon={LinkSquare02Icon} className="size-3.5" />
         {url}
       </a>
     </PreviewBody>
@@ -402,37 +312,18 @@ function FilePreview({
 }) {
   return (
     <PreviewBody>
-      <div style={{ fontSize: 12.5, fontWeight: 600 }}>{title ?? hostOf(url)}</div>
-      {contentType && (
-        <div
-          style={{
-            fontFamily: "var(--ny-font-mono)",
-            fontSize: 11,
-            color: "var(--ny-text-subtle)",
-          }}
-        >
-          {contentType}
-        </div>
-      )}
+      <div className="text-xs font-semibold">{title ?? hostOf(url)}</div>
+      {contentType && <div className="text-xs text-muted-foreground">{contentType}</div>}
       <a
-        className="bh-focusable"
         href={url}
         // `download` is a hint the browser ignores cross-origin, which is fine:
         // the point is that this is a file to take away, not a page to read.
         download
         target="_blank"
         rel="noopener noreferrer"
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 6,
-          fontFamily: "var(--ny-font-mono)",
-          fontSize: 11.5,
-          color: "var(--ny-info-text)",
-          overflowWrap: "anywhere",
-        }}
+        className="inline-flex items-center gap-1.5 text-xs text-primary underline-offset-2 outline-none wrap-anywhere hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
       >
-        <Download size={13} strokeWidth={2} />
+        <HugeiconsIcon icon={Download01Icon} className="size-3.5" />
         download
       </a>
     </PreviewBody>
@@ -450,18 +341,9 @@ function FilePreview({
 function NoContent({ reason }: { reason: string }) {
   return (
     <PreviewBody align="center">
-      <FileQuestion size={20} strokeWidth={1.75} color="var(--ny-text-subtle)" />
-      <div style={{ fontSize: 12, color: "var(--ny-text-muted)" }}>no content to preview</div>
-      <div
-        style={{
-          fontFamily: "var(--ny-font-mono)",
-          fontSize: 11,
-          color: "var(--ny-text-subtle)",
-          textAlign: "center",
-        }}
-      >
-        {reason}
-      </div>
+      <HugeiconsIcon icon={FileUnknownIcon} className="size-5 text-muted-foreground" />
+      <div className="text-xs text-muted-foreground">no content to preview</div>
+      <div className="text-center text-xs text-muted-foreground">{reason}</div>
     </PreviewBody>
   );
 }
@@ -470,11 +352,10 @@ function PreviewNote({ children, tone }: { children: React.ReactNode; tone?: "da
   return (
     <PreviewBody align="center">
       <div
-        style={{
-          fontFamily: "var(--ny-font-mono)",
-          fontSize: 11.5,
-          color: tone === "danger" ? "var(--ny-danger-text)" : "var(--ny-text-subtle)",
-        }}
+        className={cn(
+          "text-xs",
+          tone === "danger" ? toneClasses.danger.text : "text-muted-foreground",
+        )}
       >
         {children}
       </div>
@@ -491,18 +372,10 @@ function PreviewBody({
 }) {
   return (
     <div
-      className="bh-scroll"
-      style={{
-        height: "100%",
-        overflow: "auto",
-        padding: "14px 16px",
-        display: "flex",
-        flexDirection: "column",
-        gap: 8,
-        alignItems: align === "center" ? "center" : "flex-start",
-        justifyContent: align === "center" ? "center" : "flex-start",
-        background: "var(--ny-surface)",
-      }}
+      className={cn(
+        "flex h-full flex-col gap-2 overflow-auto bg-card px-4 py-3.5",
+        align === "center" ? "items-center justify-center" : "items-start justify-start",
+      )}
     >
       {children}
     </div>

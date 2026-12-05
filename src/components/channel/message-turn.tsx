@@ -1,7 +1,9 @@
 import { useId, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import type { RunStatus } from "@/db/schema";
-import { toneTextVar, toneVar, type StatusTone } from "@/lib/agent-status";
+import { toneClasses, type StatusTone } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
 import { AgentAvatar } from "./agent-avatar";
 import { compactCount, duration } from "./format";
 import { ToolCallRow } from "./tool-call-row";
@@ -44,122 +46,65 @@ export function MessageTurn({
   const outcome = RUN_TONE[turn.status];
 
   return (
-    <div style={{ display: "flex", gap: 12, padding: "2px 8px" }}>
+    <div className="flex gap-3 px-2 py-0.5">
       {/* Rail: an agent turn hangs off the conversation, it does not restart it. */}
-      <div style={{ width: 38, flex: "none", display: "flex", justifyContent: "center" }}>
-        <div
-          aria-hidden
-          style={{ width: 2, background: "var(--ny-border)", borderRadius: 2, marginTop: 2 }}
-        />
+      <div className="flex w-[38px] shrink-0 justify-center">
+        <div aria-hidden className="mt-0.5 w-0.5 rounded-full bg-border" />
       </div>
 
-      <div
-        style={{
-          flex: 1,
-          minWidth: 0,
-          border: "1px solid var(--ny-border)",
-          borderRadius: 10,
-          background: "var(--ny-surface-sunken)",
-          overflow: "hidden",
-        }}
-      >
+      <div className="min-w-0 flex-1 overflow-hidden rounded-lg border bg-muted/30">
         <button
           type="button"
-          className="bh-reset bh-hover bh-focusable"
           aria-expanded={open}
           aria-controls={bodyId}
           onClick={() => setOpen((v) => !v)}
-          style={{
-            width: "100%",
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            padding: "9px 12px",
-            cursor: "pointer",
-          }}
+          className="flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
         >
-          <span
+          <HugeiconsIcon
+            icon={ArrowRight01Icon}
             aria-hidden
-            style={{
-              display: "inline-flex",
-              flex: "none",
-              color: "var(--ny-text-subtle)",
-              transition: "transform 150ms var(--ny-ease-standard, ease)",
-              transform: `rotate(${open ? 90 : 0}deg)`,
-            }}
-          >
-            <ChevronRight size={12} strokeWidth={2.5} />
-          </span>
+            className={cn(
+              "size-3 shrink-0 text-muted-foreground transition-transform",
+              open && "rotate-90",
+            )}
+          />
 
           <AgentAvatar agent={agent} size={22} showStatus={false} />
 
-          <span
-            style={{
-              fontFamily: "var(--ny-font-mono)",
-              fontSize: 12.5,
-              color: "var(--ny-text-muted)",
-              flex: "none",
-            }}
-          >
-            <b style={{ color: "var(--ny-text)", fontWeight: 600 }}>@{agent.handle}</b> worked
+          <span className="shrink-0 text-xs text-muted-foreground">
+            <b className="font-semibold text-foreground">@{agent.handle}</b> worked
           </span>
 
-          <span
-            style={{
-              fontFamily: "var(--ny-font-mono)",
-              fontSize: 12,
-              color: "var(--ny-text-subtle)",
-              minWidth: 0,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
+          <span className="min-w-0 truncate text-xs text-muted-foreground">
             {turn.toolCallCount} tool calls · {duration(turn.durationMs)}
             {turn.tokens !== null && <> · {compactCount(turn.tokens)} tokens</>}
           </span>
 
           <span
-            style={{
-              marginLeft: "auto",
-              flex: "none",
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              fontFamily: "var(--ny-font-mono)",
-              fontSize: 11,
-              color: toneTextVar(outcome.tone),
-            }}
+            className={cn(
+              "ml-auto flex shrink-0 items-center gap-1.5 text-xs",
+              toneClasses[outcome.tone].text,
+            )}
           >
             <span
               aria-hidden
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: "50%",
-                background: toneVar(outcome.tone),
-                animation: outcome.pulse ? "bhPulse 1.6s ease-in-out infinite" : undefined,
-              }}
+              className={cn(
+                "size-1.5 rounded-full",
+                toneClasses[outcome.tone].dot,
+                outcome.pulse && "animate-pulse",
+              )}
             />
             {turn.status}
           </span>
         </button>
 
         {open && (
-          <div
-            id={bodyId}
-            style={{
-              borderTop: "1px solid var(--ny-border)",
-              padding: "4px 12px 8px",
-              fontFamily: "var(--ny-font-mono)",
-              fontSize: 12.5,
-            }}
-          >
+          <div id={bodyId} className="border-t px-3 pt-1 pb-2">
             {turn.toolCalls.map((call) => (
               <ToolCallRow key={call.id} call={call} />
             ))}
             {turn.toolCalls.length < turn.toolCallCount && (
-              <div style={{ padding: "5px 2px", color: "var(--ny-text-subtle)", fontSize: 11 }}>
+              <div className="py-1 text-xs text-muted-foreground">
                 … {turn.toolCallCount - turn.toolCalls.length} more
               </div>
             )}

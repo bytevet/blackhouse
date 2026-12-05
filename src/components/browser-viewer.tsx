@@ -1,7 +1,18 @@
-import { useState, useEffect, useRef, useCallback, type CSSProperties } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, RefreshCw, ChevronDown, ChevronRight, Globe } from "lucide-react";
-import { Button, Input, Text } from "@notyet.im/ui";
+import { HugeiconsIcon } from "@hugeicons/react";
+import {
+  ArrowDown01Icon,
+  ArrowRight01Icon,
+  Globe02Icon,
+  RefreshIcon,
+} from "@hugeicons/core-free-icons";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { toneClasses } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
 import {
   decodeConfig,
   decodeConsoleEvent,
@@ -797,79 +808,68 @@ export function BrowserViewer({ agentId, status, navigateTo, onNavigated }: Brow
     void onContextMenuOpenChange(false);
   };
 
-  const menuItemStyle: CSSProperties = {
-    appearance: "none",
-    border: "none",
-    background: "transparent",
-    textAlign: "left",
-    width: "100%",
-    cursor: "pointer",
-    padding: "6px 10px",
-    borderRadius: 6,
-    fontSize: 12.5,
-    fontFamily: "var(--ny-font-sans)",
-    color: "var(--ny-text-muted)",
-  };
+  const menuItemClass =
+    "w-full cursor-pointer rounded-lg px-2.5 py-1.5 text-left text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground";
 
   // ─── Render ─────────────────────────────────────────────────────────────
   if (status !== "running") {
     return (
-      <div
-        style={{
-          height: "100%",
-          display: "grid",
-          placeItems: "center",
-          background: "var(--ny-surface-sunken)",
-        }}
-      >
-        <Text size="xs" tone="subtle">
-          {t("browser.notRunning", { status })}
-        </Text>
+      <div className="grid h-full place-items-center bg-muted/50">
+        <p className="text-xs text-muted-foreground">{t("browser.notRunning", { status })}</p>
       </div>
     );
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+    <div className="flex h-full min-h-0 flex-col">
       {/* Address bar */}
       <form
-        style={{
-          flex: "none",
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          padding: "6px 8px",
-          borderBottom: "1px solid var(--ny-border)",
-        }}
+        className="flex flex-none items-center gap-1.5 border-b px-2 py-1.5"
         onSubmit={(e) => {
           e.preventDefault();
           if (pendingUrl.trim()) navigate(pendingUrl.trim());
         }}
       >
-        <Globe size={14} style={{ flex: "none", color: "var(--ny-text-subtle)" }} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <Input
-            value={pendingUrl}
-            onChange={setPendingUrl}
-            placeholder={t("browser.urlPlaceholder")}
-            aria-label={t("browser.urlPlaceholder")}
-            size="sm"
-            autoComplete="off"
-          />
-        </div>
-        <Button iconOnly label={t("browser.go")} type="submit" variant="secondary" size="sm">
-          <ArrowRight size={13} />
-        </Button>
-        <Button
-          iconOnly
-          label={t("browser.reload")}
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={reload}
-        >
-          <RefreshCw size={13} />
-        </Button>
+        <HugeiconsIcon icon={Globe02Icon} className="size-4 flex-none text-muted-foreground" />
+        <Input
+          value={pendingUrl}
+          onChange={(e) => setPendingUrl(e.target.value)}
+          placeholder={t("browser.urlPlaceholder")}
+          aria-label={t("browser.urlPlaceholder")}
+          autoComplete="off"
+          className="h-8 flex-1"
+        />
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="submit"
+                variant="secondary"
+                size="icon-sm"
+                aria-label={t("browser.go")}
+              />
+            }
+          >
+            <HugeiconsIcon icon={ArrowRight01Icon} />
+          </TooltipTrigger>
+          <TooltipContent>{t("browser.go")}</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon-sm"
+                aria-label={t("browser.reload")}
+                onClick={reload}
+              />
+            }
+          >
+            <HugeiconsIcon icon={RefreshIcon} />
+          </TooltipTrigger>
+          <TooltipContent>{t("browser.reload")}</TooltipContent>
+        </Tooltip>
       </form>
 
       {/* Frame area — WebCodecs VideoDecoder draws H.264 frames here.
@@ -879,13 +879,7 @@ export function BrowserViewer({ agentId, status, navigateTo, onNavigated }: Brow
           so the in-container browser viewport matches the panel. */}
       <div
         ref={frameWrapperRef}
-        style={{
-          position: "relative",
-          flex: 1,
-          minHeight: 0,
-          overflow: "hidden",
-          background: "#000",
-        }}
+        className="relative min-h-0 flex-1 overflow-hidden bg-black outline-none"
         tabIndex={0}
         onKeyDown={handleKeyDown}
         onKeyUp={handleKeyUp}
@@ -896,14 +890,7 @@ export function BrowserViewer({ agentId, status, navigateTo, onNavigated }: Brow
           width={1280}
           height={720}
           draggable={false}
-          style={{
-            display: "block",
-            height: "100%",
-            width: "100%",
-            userSelect: "none",
-            background: "#000",
-            objectFit: "contain",
-          }}
+          className="block size-full bg-black object-contain select-none"
           onMouseMove={handleMouseMove}
           onMouseDown={handleMouseDown}
           onContextMenu={(e) => {
@@ -923,29 +910,19 @@ export function BrowserViewer({ agentId, status, navigateTo, onNavigated }: Brow
                 listener: the canvas swallows pointer events into the remote
                 page, so a bubbled click would never reach `document`. */}
             <div
-              style={{ position: "absolute", inset: 0 }}
+              className="absolute inset-0"
               onMouseDown={closeMenu}
               onContextMenu={(e) => {
                 e.preventDefault();
                 closeMenu();
               }}
             />
+            {/* Positioned at the right-click point inside the frame, so it is a
+                hand-rolled menu rather than an anchored DropdownMenu. */}
             <div
               role="menu"
-              style={{
-                position: "absolute",
-                left: menuPos.x,
-                top: menuPos.y,
-                minWidth: 190,
-                padding: 4,
-                borderRadius: 10,
-                border: "1px solid var(--ny-border-strong)",
-                background: "var(--ny-surface-raised)",
-                boxShadow: "var(--ny-shadow-lg)",
-                display: "flex",
-                flexDirection: "column",
-                gap: 1,
-              }}
+              className="absolute flex min-w-48 flex-col gap-px rounded-2xl bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
+              style={{ left: menuPos.x, top: menuPos.y }}
             >
               {(
                 [
@@ -958,7 +935,7 @@ export function BrowserViewer({ agentId, status, navigateTo, onNavigated }: Brow
                   key={key}
                   type="button"
                   role="menuitem"
-                  style={menuItemStyle}
+                  className={menuItemClass}
                   onClick={() => {
                     run();
                     closeMenu();
@@ -969,11 +946,11 @@ export function BrowserViewer({ agentId, status, navigateTo, onNavigated }: Brow
               ))}
               {clipboardAvailable && menuSelectionText && menuSelectionText.length > 0 && (
                 <>
-                  <div style={{ height: 1, background: "var(--ny-border)", margin: "3px 0" }} />
+                  <Separator className="my-1" />
                   <button
                     type="button"
                     role="menuitem"
-                    style={menuItemStyle}
+                    className={menuItemClass}
                     onClick={() => {
                       void onCopySelection();
                       closeMenu();
@@ -983,11 +960,11 @@ export function BrowserViewer({ agentId, status, navigateTo, onNavigated }: Brow
                   </button>
                 </>
               )}
-              <div style={{ height: 1, background: "var(--ny-border)", margin: "3px 0" }} />
+              <Separator className="my-1" />
               <button
                 type="button"
                 role="menuitem"
-                style={menuItemStyle}
+                className={menuItemClass}
                 onClick={() => {
                   onOpenInRealBrowser();
                   closeMenu();
@@ -998,7 +975,7 @@ export function BrowserViewer({ agentId, status, navigateTo, onNavigated }: Brow
               <button
                 type="button"
                 role="menuitem"
-                style={menuItemStyle}
+                className={menuItemClass}
                 onClick={() => {
                   onViewSource();
                   closeMenu();
@@ -1011,17 +988,7 @@ export function BrowserViewer({ agentId, status, navigateTo, onNavigated }: Brow
         )}
 
         {!hasFrame && (
-          <div
-            style={{
-              position: "absolute",
-              inset: 0,
-              pointerEvents: "none",
-              display: "grid",
-              placeItems: "center",
-              fontSize: 12,
-              color: "var(--ny-ink-6)",
-            }}
-          >
+          <div className="pointer-events-none absolute inset-0 grid place-items-center text-xs text-neutral-400">
             {decoderError
               ? decoderError
               : connected
@@ -1034,82 +1001,50 @@ export function BrowserViewer({ agentId, status, navigateTo, onNavigated }: Brow
       </div>
 
       {/* Console panel */}
-      <div style={{ flex: "none", borderTop: "1px solid var(--ny-border)" }}>
+      <div className="flex-none border-t">
         <button
           type="button"
           aria-expanded={consoleOpen}
           onClick={() => setConsoleOpen((open) => !open)}
-          style={{
-            appearance: "none",
-            border: "none",
-            background: "transparent",
-            width: "100%",
-            display: "flex",
-            alignItems: "center",
-            gap: 5,
-            padding: "5px 8px",
-            cursor: "pointer",
-            textAlign: "left",
-            fontSize: 11.5,
-            fontFamily: "var(--ny-font-sans)",
-            color: "var(--ny-text-muted)",
-          }}
+          className="flex w-full cursor-pointer items-center gap-1.5 px-2 py-1.5 text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
         >
-          {consoleOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-          <span style={{ fontWeight: 600 }}>{t("browser.consoleHeading")}</span>
-          {panelEntries.length > 0 && (
-            <span style={{ color: "var(--ny-text-subtle)" }}>({panelEntries.length})</span>
-          )}
+          <HugeiconsIcon
+            icon={consoleOpen ? ArrowDown01Icon : ArrowRight01Icon}
+            className="size-3.5"
+          />
+          <span className="font-semibold">{t("browser.consoleHeading")}</span>
+          {panelEntries.length > 0 && <span>({panelEntries.length})</span>}
         </button>
 
         {consoleOpen && (
           <>
-            <div
-              className="bh-scroll"
-              style={{
-                height: 128,
-                overflowY: "auto",
-                padding: "4px 8px",
-                fontFamily: "var(--ny-font-mono)",
-                fontSize: 11.5,
-                lineHeight: 1.6,
-              }}
-            >
+            <div className="h-32 overflow-y-auto px-2 py-1 text-xs leading-relaxed">
               {panelEntries.length === 0 ? (
-                <div style={{ padding: "6px 0", color: "var(--ny-text-subtle)" }}>
-                  {t("browser.noConsoleOutput")}
-                </div>
+                <div className="py-1.5 text-muted-foreground">{t("browser.noConsoleOutput")}</div>
               ) : (
                 panelEntries.map((entry, i) => {
                   const tone =
                     entry._t === "console"
                       ? entry.level === "error"
-                        ? "var(--ny-danger-text)"
+                        ? toneClasses.danger.text
                         : entry.level === "warn"
-                          ? "var(--ny-warning-text)"
+                          ? toneClasses.warning.text
                           : entry.level === "debug"
-                            ? "var(--ny-text-subtle)"
-                            : "var(--ny-text)"
+                            ? "text-muted-foreground"
+                            : "text-foreground"
                       : entry.kind === "error"
-                        ? "var(--ny-danger-text)"
+                        ? toneClasses.danger.text
                         : entry.kind === "input"
-                          ? "var(--ny-text-subtle)"
-                          : "var(--ny-text)";
+                          ? "text-muted-foreground"
+                          : "text-foreground";
                   return (
-                    <div
-                      key={i}
-                      style={{
-                        padding: "2px 0",
-                        borderBottom: "1px solid var(--ny-border)",
-                        color: tone,
-                      }}
-                    >
+                    <div key={i} className={cn("border-b py-0.5", tone)}>
                       {entry._t === "console" ? (
                         <>
-                          <span style={{ color: "var(--ny-text-subtle)" }}>[{entry.level}]</span>{" "}
+                          <span className="text-muted-foreground">[{entry.level}]</span>{" "}
                           {entry.text}
                           {entry.url && (
-                            <span style={{ marginLeft: 8, color: "var(--ny-text-subtle)" }}>
+                            <span className="ml-2 text-muted-foreground">
                               {entry.url}
                               {entry.line ? `:${entry.line}` : ""}
                             </span>
@@ -1117,13 +1052,13 @@ export function BrowserViewer({ agentId, status, navigateTo, onNavigated }: Brow
                         </>
                       ) : (
                         <>
-                          <span style={{ color: "var(--ny-text-subtle)" }}>
+                          <span className="text-muted-foreground">
                             {entry.kind === "input" ? ">" : entry.kind === "error" ? "✗" : "←"}
                           </span>{" "}
                           <span
-                            style={{
-                              whiteSpace: entry.kind === "input" ? "normal" : "pre-wrap",
-                            }}
+                            className={
+                              entry.kind === "input" ? "whitespace-normal" : "whitespace-pre-wrap"
+                            }
                           >
                             {entry.text}
                           </span>
@@ -1135,38 +1070,20 @@ export function BrowserViewer({ agentId, status, navigateTo, onNavigated }: Brow
               )}
             </div>
 
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "5px 8px",
-                borderTop: "1px solid var(--ny-border)",
-              }}
-            >
-              <span
-                style={{
-                  fontFamily: "var(--ny-font-mono)",
-                  fontSize: 12,
-                  color: "var(--ny-text-subtle)",
-                }}
-              >
-                {">"}
-              </span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <Input
-                  value={evalInput}
-                  onChange={setEvalInput}
-                  placeholder={
-                    connected ? t("browser.evalPlaceholder") : t("browser.evalDisconnected")
-                  }
-                  aria-label={t("browser.consoleHeading")}
-                  disabled={!connected}
-                  size="sm"
-                  autoComplete="off"
-                  ref={evalInputRef}
-                />
-              </div>
+            <div className="flex items-center gap-1.5 border-t px-2 py-1.5">
+              <span className="text-xs text-muted-foreground">{">"}</span>
+              <Input
+                value={evalInput}
+                onChange={(e) => setEvalInput(e.target.value)}
+                placeholder={
+                  connected ? t("browser.evalPlaceholder") : t("browser.evalDisconnected")
+                }
+                aria-label={t("browser.consoleHeading")}
+                disabled={!connected}
+                autoComplete="off"
+                ref={evalInputRef}
+                className="h-8 flex-1"
+              />
             </div>
           </>
         )}

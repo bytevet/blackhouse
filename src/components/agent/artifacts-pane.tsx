@@ -1,7 +1,11 @@
 import { useState } from "react";
-import { Badge, Button } from "@notyet.im/ui";
-import { AppWindow, ChevronLeft } from "lucide-react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { ArrowLeft01Icon, BrowserIcon } from "@hugeicons/core-free-icons";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { ResultViewer } from "@/components/result-viewer";
+import { toneClasses } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
 import type { AgentDetail } from "./agent-data";
 import { MOCK_ARTIFACTS, MOCK_NOTICE } from "./mock-data";
 
@@ -24,73 +28,30 @@ export interface ArtifactsPaneProps {
 export function ArtifactsPane({ agent, compact = false }: ArtifactsPaneProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = MOCK_ARTIFACTS.find((artifact) => artifact.id === selectedId) ?? null;
-  const padding = compact ? "16px 18px" : "20px";
+  const padding = compact ? "px-4 py-4" : "p-5";
 
   if (selected) {
     return (
-      <div
-        style={{
-          flex: 1,
-          minHeight: 0,
-          display: "flex",
-          flexDirection: "column",
-          padding,
-          gap: 12,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setSelectedId(null)}
-            iconStart={<ChevronLeft size={14} strokeWidth={2} aria-hidden="true" />}
-          >
+      <div className={cn("flex min-h-0 flex-1 flex-col gap-3", padding)}>
+        <div className="flex items-center gap-2.5">
+          <Button variant="ghost" size="sm" onClick={() => setSelectedId(null)}>
+            <HugeiconsIcon icon={ArrowLeft01Icon} aria-hidden="true" data-icon="inline-start" />
             All artifacts
           </Button>
-          <span style={{ fontSize: 13, fontWeight: 600, color: "var(--ny-text)" }}>
-            {selected.name}
-          </span>
-          {!selected.live && (
-            <Badge tone="neutral" variant="outline" size="sm">
-              placeholder
-            </Badge>
-          )}
+          <span className="truncate text-sm font-semibold">{selected.name}</span>
+          {!selected.live && <Badge variant="outline">placeholder</Badge>}
         </div>
 
-        <div
-          style={{
-            flex: 1,
-            minHeight: 0,
-            border: "1px solid var(--ny-border)",
-            borderRadius: 12,
-            overflow: "hidden",
-            background: "var(--ny-surface)",
-          }}
-        >
+        <div className="min-h-0 flex-1 overflow-hidden rounded-xl border bg-card">
           {selected.live ? (
             // Contract after the viewer port: `agentId`.
             <ResultViewer agentId={agent.id} updatedAt={agent.updatedAt} />
           ) : (
-            <div
-              style={{
-                height: "100%",
-                display: "grid",
-                placeItems: "center",
-                padding: 24,
-                textAlign: "center",
-                color: "var(--ny-text-subtle)",
-                fontSize: 12.5,
-                lineHeight: 1.6,
-              }}
-            >
-              <div style={{ maxWidth: 420 }}>
-                <AppWindow size={22} strokeWidth={1.8} aria-hidden="true" />
-                <div style={{ marginTop: 10 }}>
-                  {MOCK_NOTICE} Artifact history needs{" "}
-                  <code style={{ fontFamily: "var(--ny-font-mono)" }}>
-                    GET /api/agents/:id/artifacts
-                  </code>
-                  .
+            <div className="grid h-full place-items-center p-6 text-center text-sm text-muted-foreground">
+              <div className="flex max-w-md flex-col items-center gap-2.5">
+                <HugeiconsIcon icon={BrowserIcon} aria-hidden="true" className="size-6" />
+                <div>
+                  {MOCK_NOTICE} Artifact history needs <code>GET /api/agents/:id/artifacts</code>.
                 </div>
               </div>
             </div>
@@ -101,80 +62,31 @@ export function ArtifactsPane({ agent, compact = false }: ArtifactsPaneProps) {
   }
 
   return (
-    <div className="bh-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding }}>
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fill,minmax(240px,1fr))",
-          gap: 16,
-          maxWidth: 1100,
-        }}
-      >
+    <div className={cn("min-h-0 flex-1 overflow-y-auto", padding)}>
+      <div className="grid max-w-[1100px] grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
         {MOCK_ARTIFACTS.map((artifact) => (
           <button
             key={artifact.id}
             type="button"
             onClick={() => setSelectedId(artifact.id)}
-            style={{
-              border: "1px solid var(--ny-border)",
-              borderRadius: 12,
-              overflow: "hidden",
-              background: "var(--ny-surface)",
-              padding: 0,
-              textAlign: "left",
-              cursor: "pointer",
-              color: "inherit",
-              font: "inherit",
-              display: "block",
-            }}
+            className="block overflow-hidden rounded-xl border bg-card text-left transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <div
-              style={{
-                height: 120,
-                background: "var(--ny-surface-sunken)",
-                display: "grid",
-                placeItems: "center",
-                borderBottom: "1px solid var(--ny-border)",
-                color: `var(--ny-${artifact.tone === "neutral" ? "text-subtle" : `${artifact.tone}-text`})`,
-              }}
+              className={cn(
+                "grid h-30 place-items-center border-b bg-muted/40",
+                toneClasses[artifact.tone === "accent" ? "info" : artifact.tone].text,
+              )}
             >
-              <AppWindow size={22} strokeWidth={1.8} aria-hidden="true" />
+              <HugeiconsIcon icon={BrowserIcon} aria-hidden="true" className="size-6" />
             </div>
-            <div style={{ padding: "11px 13px" }}>
-              <div
-                style={{
-                  fontSize: 13,
-                  fontWeight: 600,
-                  color: "var(--ny-text)",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {artifact.name}
-              </div>
-              <div
-                style={{
-                  fontSize: 11,
-                  color: "var(--ny-text-subtle)",
-                  fontFamily: "var(--ny-font-mono)",
-                  marginTop: 3,
-                }}
-              >
-                {artifact.meta}
-              </div>
+            <div className="px-3 py-2.5">
+              <div className="truncate text-sm font-semibold">{artifact.name}</div>
+              <div className="mt-1 text-xs text-muted-foreground">{artifact.meta}</div>
             </div>
           </button>
         ))}
       </div>
-      <p
-        style={{
-          marginTop: 16,
-          fontSize: 11.5,
-          color: "var(--ny-text-subtle)",
-          maxWidth: 1100,
-        }}
-      >
+      <p className="mt-4 max-w-[1100px] text-xs text-muted-foreground">
         Only “Latest result” is live. {MOCK_NOTICE}
       </p>
     </div>

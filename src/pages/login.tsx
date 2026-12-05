@@ -1,22 +1,27 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
-import { Eye, EyeOff } from "lucide-react";
-import { Alert, Button, Checkbox, Field, Input, ThemeToggle } from "@notyet.im/ui";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Cancel01Icon, GithubIcon, ViewIcon, ViewOffIcon } from "@hugeicons/core-free-icons";
 import { z } from "zod";
 import { signIn, useSession } from "@/lib/auth-client";
 import { Logo } from "@/components/logo";
 import { LanguageSwitcher } from "@/components/language-switcher";
-import { useAppTheme } from "@/components/theme-provider";
-
-/** Lucide dropped brand marks in v1, so the GitHub octocat is inlined. */
-function GithubMark() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z" />
-    </svg>
-  );
-}
+import { ThemeToggle } from "@/components/theme-toggle";
+import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group";
+import { Spinner } from "@/components/ui/spinner";
+import { toneClasses } from "@/lib/agent-status";
 
 /**
  * Password + GitHub only.
@@ -27,7 +32,6 @@ function GithubMark() {
  */
 export function LoginPage() {
   const { t } = useTranslation();
-  const { theme, setTheme } = useAppTheme();
   // t() inside the component so the messages re-resolve on language change.
   const loginSchema = z.object({
     username: z.string().min(1, t("auth.usernameRequired")),
@@ -95,254 +99,168 @@ export function LoginPage() {
   }
 
   return (
-    <div
-      style={{
-        minHeight: "100dvh",
-        width: "100%",
-        display: "flex",
-        background: "var(--ny-bg)",
-        color: "var(--ny-text)",
-        fontFamily: "var(--ny-font-sans)",
-      }}
-    >
-      <div style={{ position: "fixed", top: 16, right: 16, display: "flex", gap: 6, zIndex: 100 }}>
+    <div className="flex min-h-dvh w-full bg-background text-foreground">
+      <div className="fixed top-4 right-4 z-50 flex gap-1.5">
         <LanguageSwitcher />
-        <ThemeToggle theme={theme} onChange={setTheme} label={t("nav.toggleTheme")} />
+        <ThemeToggle />
       </div>
 
       {/* Form side */}
-      <div
-        style={{
-          flex: 1,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          padding: "40px 24px",
-        }}
-      >
-        <div style={{ width: 360, maxWidth: "100%" }}>
-          <div style={{ marginBottom: 26 }}>
-            <Logo />
-          </div>
+      <div className="flex flex-1 items-center justify-center px-6 py-10">
+        <div className="flex w-full max-w-sm flex-col gap-6">
+          <Logo />
 
-          <h1 style={{ margin: 0, fontSize: 20, fontWeight: 700, letterSpacing: "-.01em" }}>
-            {t("auth.title")}
-          </h1>
-          <p style={{ margin: "5px 0 0", fontSize: 12.5, color: "var(--ny-text-subtle)" }}>
-            {t("auth.subtitle")}
-          </p>
+          <Card>
+            <CardHeader>
+              <h1 className="text-xl font-semibold">{t("auth.title")}</h1>
+              <CardDescription>{t("auth.subtitle")}</CardDescription>
+            </CardHeader>
 
-          {error && (
-            <div style={{ marginTop: 16 }}>
-              <Alert tone="danger" onDismiss={() => setError("")}>
-                {error}
-              </Alert>
-            </div>
-          )}
+            <CardContent className="flex flex-col gap-5">
+              {error && (
+                <Alert variant="destructive">
+                  <AlertDescription>{error}</AlertDescription>
+                  <AlertAction>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={t("common.close")}
+                      onClick={() => setError("")}
+                    >
+                      <HugeiconsIcon icon={Cancel01Icon} />
+                    </Button>
+                  </AlertAction>
+                </Alert>
+              )}
 
-          <form
-            onSubmit={handleSubmit}
-            style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 20 }}
-          >
-            <Field label={t("auth.usernameLabel")} error={errors.username}>
-              <Input
-                value={formData.username}
-                onChange={(value) => setFormData((prev) => ({ ...prev, username: value }))}
-                placeholder={t("auth.usernamePlaceholder")}
-                autoComplete="username"
-              />
-            </Field>
+              <form onSubmit={handleSubmit}>
+                <FieldGroup className="gap-4">
+                  <Field data-invalid={!!errors.username || undefined}>
+                    <FieldLabel htmlFor="login-username">{t("auth.usernameLabel")}</FieldLabel>
+                    <Input
+                      id="login-username"
+                      value={formData.username}
+                      onChange={(e) =>
+                        setFormData((prev) => ({ ...prev, username: e.target.value }))
+                      }
+                      placeholder={t("auth.usernamePlaceholder")}
+                      autoComplete="username"
+                      aria-invalid={!!errors.username || undefined}
+                    />
+                    {errors.username && <FieldError>{errors.username}</FieldError>}
+                  </Field>
 
-            <Field label={t("auth.passwordLabel")} error={errors.password}>
-              <Input
-                type={showPw ? "text" : "password"}
-                value={formData.password}
-                onChange={(value) => setFormData((prev) => ({ ...prev, password: value }))}
-                placeholder={t("auth.passwordPlaceholder")}
-                autoComplete="current-password"
-                suffix={
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    aria-label={t("auth.togglePassword")}
-                    onClick={() => setShowPw((v) => !v)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") setShowPw((v) => !v);
-                    }}
-                    style={{
-                      display: "grid",
-                      placeItems: "center",
-                      cursor: "pointer",
-                      pointerEvents: "auto",
-                      color: "var(--ny-text-subtle)",
-                    }}
+                  <Field data-invalid={!!errors.password || undefined}>
+                    <FieldLabel htmlFor="login-password">{t("auth.passwordLabel")}</FieldLabel>
+                    <InputGroup>
+                      <InputGroupInput
+                        id="login-password"
+                        type={showPw ? "text" : "password"}
+                        value={formData.password}
+                        onChange={(e) =>
+                          setFormData((prev) => ({ ...prev, password: e.target.value }))
+                        }
+                        placeholder={t("auth.passwordPlaceholder")}
+                        autoComplete="current-password"
+                        aria-invalid={!!errors.password || undefined}
+                      />
+                      <InputGroupAddon align="inline-end">
+                        <InputGroupButton
+                          size="icon-xs"
+                          aria-label={t("auth.togglePassword")}
+                          onClick={() => setShowPw((v) => !v)}
+                        >
+                          <HugeiconsIcon icon={showPw ? ViewOffIcon : ViewIcon} />
+                        </InputGroupButton>
+                      </InputGroupAddon>
+                    </InputGroup>
+                    {errors.password && <FieldError>{errors.password}</FieldError>}
+                  </Field>
+
+                  {/* Better Auth's cookie lifetime is server-configured, so this is a
+                   * statement of what already happens rather than a control. It stays
+                   * because its absence reads as "you will be signed out". */}
+                  <Field orientation="horizontal">
+                    <Checkbox id="login-keep" defaultChecked disabled />
+                    <FieldLabel htmlFor="login-keep" className="font-normal">
+                      {t("auth.keepSignedIn")}
+                    </FieldLabel>
+                  </Field>
+
+                  <Button type="submit" size="lg" className="w-full" disabled={submitting}>
+                    {submitting && <Spinner />}
+                    {submitting ? t("auth.loading") : t("auth.signIn")}
+                  </Button>
+                </FieldGroup>
+              </form>
+
+              {githubOAuth && (
+                <>
+                  <FieldSeparator className="text-xs *:data-[slot=field-separator-content]:bg-card">
+                    {t("auth.orContinueWith")}
+                  </FieldSeparator>
+
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    className="w-full"
+                    onClick={handleGitHubLogin}
                   >
-                    {showPw ? <EyeOff size={15} /> : <Eye size={15} />}
-                  </span>
-                }
-              />
-            </Field>
+                    <HugeiconsIcon icon={GithubIcon} />
+                    {t("auth.github")}
+                  </Button>
+                </>
+              )}
+            </CardContent>
+          </Card>
 
-            {/* Better Auth's cookie lifetime is server-configured, so this is a
-             * statement of what already happens rather than a control. It stays
-             * because its absence reads as "you will be signed out". */}
-            <Checkbox defaultChecked disabled label={t("auth.keepSignedIn")} />
-
-            <Button type="submit" variant="primary" size="lg" fullWidth loading={submitting}>
-              {submitting ? t("auth.loading") : t("auth.signIn")}
-            </Button>
-          </form>
-
-          {githubOAuth && (
-            <>
-              <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "20px 0" }}>
-                <div style={{ flex: 1, height: 1, background: "var(--ny-border)" }} />
-                <span
-                  style={{
-                    fontSize: 10.5,
-                    fontFamily: "var(--ny-font-mono)",
-                    textTransform: "uppercase",
-                    letterSpacing: ".06em",
-                    color: "var(--ny-text-subtle)",
-                  }}
-                >
-                  {t("auth.orContinueWith")}
-                </span>
-                <div style={{ flex: 1, height: 1, background: "var(--ny-border)" }} />
-              </div>
-
-              <Button
-                variant="secondary"
-                size="lg"
-                fullWidth
-                onClick={handleGitHubLogin}
-                iconStart={<GithubMark />}
-              >
-                {t("auth.github")}
-              </Button>
-            </>
-          )}
-
-          <p
-            style={{
-              fontSize: 11.5,
-              color: "var(--ny-text-subtle)",
-              marginTop: 22,
-              lineHeight: 1.5,
-            }}
-          >
-            {t("auth.inviteOnly")}
-          </p>
+          <p className="text-xs leading-relaxed text-muted-foreground">{t("auth.inviteOnly")}</p>
         </div>
       </div>
 
       {/* Brand side. A container query would be wrong here — this pane is a
        * function of the viewport, not of a parent box — so it is the one media
        * query on the screen, hiding the pane below the `lg` breakpoint. */}
-      <div className="bh-login-aside">
-        <div style={{ width: "100%", maxWidth: 420 }}>
-          <div
-            style={{
-              fontSize: 11,
-              fontFamily: "var(--ny-font-mono)",
-              textTransform: "uppercase",
-              letterSpacing: ".07em",
-              color: "var(--ny-text-subtle)",
-              marginBottom: 10,
-            }}
-          >
+      <aside className="hidden flex-1 items-center justify-center border-l bg-muted/40 p-10 lg:flex">
+        <div className="w-full max-w-md">
+          <p className="mb-2.5 text-xs tracking-wider text-muted-foreground uppercase">
             {t("auth.pitchEyebrow")}
-          </div>
-          <div style={{ fontSize: 21, fontWeight: 700, lineHeight: 1.35, letterSpacing: "-.01em" }}>
-            {t("auth.pitchHeadline")}
-          </div>
+          </p>
+          <p className="text-xl leading-snug font-semibold">{t("auth.pitchHeadline")}</p>
 
-          <div
-            style={{
-              marginTop: 20,
-              border: "1px solid var(--ny-ink-4)",
-              borderRadius: 12,
-              overflow: "hidden",
-              background: "var(--ny-ink-0)",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 9,
-                padding: "8px 12px",
-                background: "var(--ny-ink-1)",
-                borderBottom: "1px solid var(--ny-ink-4)",
-              }}
-            >
-              {["#ff5f57", "#febc2e", "#28c840"].map((c) => (
-                <span key={c} style={{ width: 9, height: 9, borderRadius: "50%", background: c }} />
+          <div className="mt-5 overflow-hidden rounded-2xl border bg-card">
+            <div className="flex items-center gap-2 border-b bg-muted/50 px-3 py-2">
+              {[0, 1, 2].map((i) => (
+                <span key={i} className="size-2.5 rounded-full bg-muted-foreground/30" />
               ))}
-              <span
-                style={{
-                  fontFamily: "var(--ny-font-mono)",
-                  fontSize: 11,
-                  color: "var(--ny-ink-7)",
-                  marginLeft: 4,
-                }}
-              >
-                @scout · attached
-              </span>
+              <span className="ml-1 text-xs text-muted-foreground">@scout · attached</span>
             </div>
-            <div
-              style={{
-                padding: "12px 14px",
-                fontFamily: "var(--ny-font-mono)",
-                fontSize: 12,
-                lineHeight: 1.75,
-                color: "var(--ny-ink-8)",
-              }}
-            >
-              <div style={{ color: "var(--ny-ink-6)" }}>✷ claude-code · gVisor sandbox</div>
-              <div style={{ marginTop: 6 }}>
-                <span style={{ color: "#28c840" }}>⏺</span> Read(
-                <span style={{ color: "#e0af68" }}>src/db/schema.ts</span>){" "}
-                <span style={{ color: "var(--ny-ink-6)" }}>→ 340 lines</span>
+            <div className="px-3.5 py-3 text-xs leading-7">
+              <div className="text-muted-foreground">✷ claude-code · gVisor sandbox</div>
+              <div className="mt-1.5">
+                <span className={toneClasses.success.text}>⏺</span> Read(
+                <span className={toneClasses.warning.text}>src/db/schema.ts</span>){" "}
+                <span className="text-muted-foreground">→ 340 lines</span>
               </div>
               <div>
-                <span style={{ color: "#28c840" }}>⏺</span> Ran(
-                <span style={{ color: "#e0af68" }}>npm test</span>){" "}
-                <span style={{ color: "var(--ny-ink-6)" }}>→ 34 passed</span>
+                <span className={toneClasses.success.text}>⏺</span> Ran(
+                <span className={toneClasses.warning.text}>npm test</span>){" "}
+                <span className="text-muted-foreground">→ 34 passed</span>
               </div>
-              <div style={{ marginTop: 6 }}>
+              <div className="mt-1.5">
                 ❯{" "}
-                <span
-                  style={{
-                    display: "inline-block",
-                    width: 7,
-                    height: 13,
-                    background: "var(--ny-ink-8)",
-                    verticalAlign: "middle",
-                    animation: "nyBlink 1.1s step-end infinite",
-                  }}
-                />
+                <span className="inline-block h-3.5 w-2 animate-pulse bg-foreground align-middle" />
               </div>
             </div>
           </div>
 
-          <div
-            style={{
-              display: "flex",
-              gap: 16,
-              marginTop: 18,
-              flexWrap: "wrap",
-              fontFamily: "var(--ny-font-mono)",
-              fontSize: 11,
-              color: "var(--ny-text-subtle)",
-            }}
-          >
+          <div className="mt-4 flex flex-wrap gap-4 text-xs text-muted-foreground">
             <span>· {t("auth.pitchRealTerminal")}</span>
             <span>· {t("auth.pitchSandboxed")}</span>
             <span>· {t("auth.pitchApproved")}</span>
           </div>
         </div>
-      </div>
+      </aside>
     </div>
   );
 }

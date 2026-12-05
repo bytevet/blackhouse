@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { Outlet, useMatch, useNavigate, useParams } from "react-router";
 import { ChannelSidebar } from "@/components/channel/channel-sidebar";
-import { ChannelStyles } from "@/components/channel/channel-styles";
 import { normaliseRepoUrl } from "@/components/channel/channel-api";
 import { CreateChannelDialog } from "@/components/channel/create-channel-dialog";
 import { useMediaQuery } from "@/components/channel/use-media-query";
@@ -91,46 +90,23 @@ function Shell() {
   );
 
   return (
-    <div
-      style={{
-        height: "100dvh",
-        width: "100%",
-        display: "flex",
-        background: "var(--ny-bg)",
-        color: "var(--ny-text)",
-        fontFamily: "var(--ny-font-sans)",
-        fontSize: 14,
-        overflow: "hidden",
-      }}
-    >
-      <ChannelStyles />
-
+    <div className="flex h-dvh w-full overflow-hidden bg-background text-sm text-foreground">
       {/* Wide: a permanent rail. Narrow: a drawer over the content, because the
           content is the part that has to survive a phone. */}
       {!narrow && sidebar}
       {narrow && drawerOpen && (
-        <div style={{ position: "fixed", inset: 0, zIndex: 60, display: "flex" }}>
-          <div style={{ height: "100%" }}>{sidebar}</div>
+        <div className="fixed inset-0 z-60 flex">
+          <div className="h-full">{sidebar}</div>
           <button
             type="button"
             aria-label="Close channels"
             onClick={closeDrawer}
-            className="bh-reset"
-            style={{ flex: 1, background: "var(--ny-overlay, rgba(0,0,0,.5))", cursor: "pointer" }}
+            className="flex-1 cursor-pointer bg-black/50"
           />
         </div>
       )}
 
-      <main
-        style={{
-          flex: 1,
-          display: "flex",
-          flexDirection: "column",
-          minWidth: 0,
-          minHeight: 0,
-          background: "var(--ny-bg)",
-        }}
-      >
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
         <Outlet context={{ onOpenSidebar: narrow ? () => setDrawerOpen(true) : undefined }} />
       </main>
 

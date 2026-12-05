@@ -1,5 +1,8 @@
-import { Switch, Tabs, Tooltip } from "@notyet.im/ui";
-import { Pin } from "lucide-react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { PinIcon } from "@hugeicons/core-free-icons";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 /** The five views. `terminal` is the marquee one and always the left pane. */
 export const AGENT_TABS = ["terminal", "ide", "browser", "artifacts", "settings"] as const;
@@ -45,22 +48,6 @@ export function AgentViewBar({
   onRightTabChange,
   onSplitChange,
 }: AgentViewBarProps) {
-  const items = AGENT_TABS.map((value) => {
-    if (value === "terminal" && split) {
-      return {
-        value,
-        disabled: true,
-        label: (
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <Pin size={12} strokeWidth={2} aria-hidden="true" />
-            {TAB_LABELS.terminal}
-          </span>
-        ),
-      };
-    }
-    return { value, label: TAB_LABELS[value] };
-  });
-
   const value: AgentTab = split ? rightTab : tab;
 
   function handleChange(next: AgentTab) {
@@ -75,38 +62,43 @@ export function AgentViewBar({
   }
 
   return (
-    <div
-      style={{
-        flex: "none",
-        display: "flex",
-        gap: 16,
-        padding: "0 20px",
-        borderBottom: "1px solid var(--ny-border)",
-      }}
-    >
-      <div style={{ flex: 1, minWidth: 0, paddingTop: 6 }}>
-        <Tabs
-          items={items}
-          value={value}
-          onChange={handleChange}
-          label={split ? "Right pane view" : "Agent view"}
-          panelId="agent-view-panel"
-        />
-      </div>
+    <div className="flex flex-none items-center gap-4 border-b px-5 py-1.5">
+      <Tabs
+        value={value}
+        onValueChange={(next) => handleChange(next as AgentTab)}
+        className="min-w-0 flex-1 overflow-x-auto"
+      >
+        <TabsList aria-label={split ? "Right pane view" : "Agent view"}>
+          {AGENT_TABS.map((item) => {
+            const pinned = item === "terminal" && split;
+            return (
+              <TabsTrigger
+                key={item}
+                value={item}
+                disabled={pinned}
+                aria-controls="agent-view-panel"
+              >
+                {pinned && <HugeiconsIcon icon={PinIcon} aria-hidden="true" className="size-3" />}
+                {TAB_LABELS[item]}
+              </TabsTrigger>
+            );
+          })}
+        </TabsList>
+      </Tabs>
       {splitAvailable && (
-        <div style={{ display: "flex", alignItems: "center", gap: 10, alignSelf: "stretch" }}>
-          <Tooltip
-            content={
-              split
-                ? "Collapse back to a single pane"
-                : "Terminal on the left, a second view on the right"
-            }
+        <Tooltip>
+          <TooltipTrigger
+            render={<label className="flex cursor-pointer items-center gap-2 text-sm" />}
           >
-            <span style={{ display: "inline-flex" }}>
-              <Switch size="sm" checked={split} onChange={onSplitChange} label="Split" />
-            </span>
-          </Tooltip>
-        </div>
+            <Switch size="sm" checked={split} onCheckedChange={onSplitChange} aria-label="Split" />
+            Split
+          </TooltipTrigger>
+          <TooltipContent>
+            {split
+              ? "Collapse back to a single pane"
+              : "Terminal on the left, a second view on the right"}
+          </TooltipContent>
+        </Tooltip>
       )}
     </div>
   );

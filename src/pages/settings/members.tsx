@@ -1,12 +1,44 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus, Trash2 } from "lucide-react";
-import { Alert, Badge, Button, Dialog, Field, Input, Select, Spinner, Text } from "@notyet.im/ui";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Delete02Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
 import { client, unwrap, type Paginated } from "@/lib/api";
 import { useResource } from "@/hooks/use-resource";
 import { useSession } from "@/lib/auth-client";
 import { SettingsHeader } from "@/layouts/settings-layout";
-import { agentStatusConfig, toneVar } from "@/lib/agent-status";
+import { agentStatusConfig, toneClasses } from "@/lib/agent-status";
 import type { AgentStatus } from "@/db/schema";
 import type { TranslationKey } from "@/i18n";
 
@@ -141,28 +173,22 @@ export function MembersPage() {
     }
   }
 
-  const rowStyle = {
-    display: "flex",
-    alignItems: "center",
-    gap: 12,
-    padding: "12px 15px",
-    borderBottom: "1px solid var(--ny-border)",
-    flexWrap: "wrap" as const,
-  };
+  const roleItems = [
+    { value: "user", label: t("members.roles.user") },
+    { value: "admin", label: t("members.roles.admin") },
+  ];
+  const rowClass =
+    "flex flex-wrap items-center gap-3 border-b border-border px-4 py-3 last:border-b-0";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <div className="flex flex-col gap-5">
       <SettingsHeader
         title={t("members.title")}
         description={t("members.description")}
         action={
           isAdmin ? (
-            <Button
-              variant="primary"
-              size="sm"
-              iconStart={<Plus size={14} />}
-              onClick={() => setDraft(EMPTY_INVITE)}
-            >
+            <Button size="sm" onClick={() => setDraft(EMPTY_INVITE)}>
+              <HugeiconsIcon icon={PlusSignIcon} className="size-4" />
               {t("members.add")}
             </Button>
           ) : undefined
@@ -170,81 +196,72 @@ export function MembersPage() {
       />
 
       {(users.error || actionError) && (
-        <Alert tone="danger" title={t("members.failed")} onDismiss={() => setActionError(null)}>
-          {actionError ?? users.error}
+        <Alert variant="destructive">
+          <AlertTitle>{t("members.failed")}</AlertTitle>
+          <AlertDescription>{actionError ?? users.error}</AlertDescription>
+          <AlertAction>
+            <Button
+              variant="ghost"
+              size="xs"
+              aria-label={t("common.close")}
+              onClick={() => setActionError(null)}
+            >
+              {t("common.close")}
+            </Button>
+          </AlertAction>
         </Alert>
       )}
 
       {users.loading && !users.data ? (
-        <div style={{ display: "grid", placeItems: "center", padding: 40 }} aria-busy="true">
-          <Spinner label={t("common.loading")} />
+        <div className="grid place-items-center p-10" aria-busy="true">
+          <Spinner aria-label={t("common.loading")} />
         </div>
       ) : (
-        <div
-          style={{
-            border: "1px solid var(--ny-border)",
-            borderRadius: 11,
-            overflow: "hidden",
-            background: "var(--ny-surface)",
-          }}
-        >
+        <Card className="gap-0 py-0">
           {(users.data?.data ?? []).map((user) => (
-            <div key={user.id} data-testid={`member-row-${user.id}`} style={rowStyle}>
-              <span
-                style={{
-                  width: 32,
-                  height: 32,
-                  flex: "none",
-                  borderRadius: "50%",
-                  display: "grid",
-                  placeItems: "center",
-                  fontSize: 12,
-                  fontWeight: 700,
-                  background: "var(--ny-info-subtle)",
-                  color: "var(--ny-info-text)",
-                }}
-              >
+            <div key={user.id} data-testid={`member-row-${user.id}`} className={rowClass}>
+              <span className="grid size-8 flex-none place-items-center rounded-full bg-muted text-xs font-bold text-foreground">
                 {initials(user.name || user.email)}
               </span>
-              <div style={{ flex: "1 1 180px", minWidth: 0 }}>
-                <Text size="sm" weight="semibold" truncate>
-                  {user.name || user.email}
-                </Text>
-                <Text as="div" size="xs" tone="subtle" mono truncate>
-                  {user.email}
-                </Text>
+              <div className="min-w-0 flex-[1_1_180px]">
+                <div className="truncate text-sm font-semibold">{user.name || user.email}</div>
+                <div className="truncate text-xs text-muted-foreground">{user.email}</div>
               </div>
-              <Badge tone="neutral" variant="outline" size="sm">
-                {t("members.human")}
-              </Badge>
+              <Badge variant="outline">{t("members.human")}</Badge>
               {isAdmin && user.id !== selfId ? (
                 <>
-                  <div style={{ width: 120 }}>
-                    <Select
-                      label={t("members.role")}
-                      value={(user.role ?? "user") as "admin" | "user"}
-                      onChange={(role) => void changeRole(user, role)}
-                      options={[
-                        { value: "user", label: t("members.roles.user") },
-                        { value: "admin", label: t("members.roles.admin") },
-                      ]}
-                    />
-                  </div>
+                  <Select
+                    items={roleItems}
+                    value={(user.role ?? "user") as "admin" | "user"}
+                    onValueChange={(role) => {
+                      if (role) void changeRole(user, role);
+                    }}
+                  >
+                    <SelectTrigger size="sm" className="w-30" aria-label={t("members.role")}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {roleItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <Button
-                    iconOnly
-                    label={t("members.remove")}
                     variant="ghost"
-                    size="sm"
+                    size="icon-sm"
+                    aria-label={t("members.remove")}
                     onClick={() => setConfirmRemove(user)}
                   >
-                    <Trash2 size={13} />
+                    <HugeiconsIcon icon={Delete02Icon} className="size-4" />
                   </Button>
                 </>
               ) : (
-                <Text size="xs" tone="subtle" mono>
+                <span className="text-xs text-muted-foreground">
                   {user.role ?? "user"}
                   {user.id === selfId ? ` · ${t("members.you")}` : ""}
-                </Text>
+                </span>
               )}
             </div>
           ))}
@@ -252,141 +269,141 @@ export function MembersPage() {
           {(agents.data ?? []).map((agent) => {
             const statusEntry = agentStatusConfig[agent.status];
             return (
-              <div key={agent.id} style={rowStyle}>
-                <span
-                  style={{
-                    width: 32,
-                    height: 32,
-                    flex: "none",
-                    borderRadius: 9,
-                    display: "grid",
-                    placeItems: "center",
-                    fontFamily: "var(--ny-font-mono)",
-                    fontSize: 11,
-                    fontWeight: 700,
-                    background: "var(--ny-surface-raised)",
-                    border: "1px solid var(--ny-accent-border)",
-                    color: "var(--ny-accent-text)",
-                  }}
-                >
+              <div key={agent.id} className={rowClass}>
+                <span className="grid size-8 flex-none place-items-center rounded-lg border border-primary/30 bg-muted text-xs font-bold text-primary">
                   {initials(agent.handle)}
                 </span>
-                <div style={{ flex: "1 1 180px", minWidth: 0 }}>
-                  <Text size="sm" weight="semibold" truncate>
-                    @{agent.handle}
-                  </Text>
-                  <Text as="div" size="xs" tone="subtle" mono truncate>
+                <div className="min-w-0 flex-[1_1_180px]">
+                  <div className="truncate text-sm font-semibold">@{agent.handle}</div>
+                  <div className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
                     <span
-                      style={{
-                        display: "inline-block",
-                        width: 6,
-                        height: 6,
-                        borderRadius: "50%",
-                        marginRight: 6,
-                        background: toneVar(statusEntry.tone),
-                      }}
+                      className={cn(
+                        "inline-block size-1.5 shrink-0 rounded-full",
+                        toneClasses[statusEntry.tone].dot,
+                      )}
                     />
                     {agent.displayName} · {t(statusEntry.labelKey as TranslationKey)}
-                  </Text>
+                  </div>
                 </div>
-                <Badge tone="accent" variant="outline" size="sm">
-                  {t("members.agent")}
-                </Badge>
+                <Badge variant="secondary">{t("members.agent")}</Badge>
                 {/* Agents hold no role: approving a dispatch is a human act, and
                     giving one a role here would suggest otherwise. */}
-                <Text size="xs" tone="subtle" mono>
-                  —
-                </Text>
+                <span className="text-xs text-muted-foreground">—</span>
               </div>
             );
           })}
-        </div>
+        </Card>
       )}
 
-      <Dialog
-        open={draft !== null}
-        onClose={() => setDraft(null)}
-        size="sm"
-        title={t("members.add")}
-        description={t("members.addDescription")}
-        footer={
-          <>
+      <Dialog open={draft !== null} onOpenChange={(open) => !open && setDraft(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t("members.add")}</DialogTitle>
+            <DialogDescription>{t("members.addDescription")}</DialogDescription>
+          </DialogHeader>
+          {draft && (
+            <div className="flex flex-col gap-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="member-name">{t("members.name")}</FieldLabel>
+                  <Input
+                    id="member-name"
+                    required
+                    value={draft.name}
+                    onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="member-username">{t("members.username")}</FieldLabel>
+                  <Input
+                    id="member-username"
+                    value={draft.username}
+                    onChange={(e) => setDraft({ ...draft, username: e.target.value })}
+                  />
+                </Field>
+              </div>
+              <Field>
+                <FieldLabel htmlFor="member-email">{t("members.email")}</FieldLabel>
+                <Input
+                  id="member-email"
+                  type="email"
+                  required
+                  value={draft.email}
+                  onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="member-password">{t("members.password")}</FieldLabel>
+                <Input
+                  id="member-password"
+                  type="password"
+                  required
+                  value={draft.password}
+                  onChange={(e) => setDraft({ ...draft, password: e.target.value })}
+                />
+                <FieldDescription>{t("members.passwordHelp")}</FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel>{t("members.role")}</FieldLabel>
+                <Select
+                  items={roleItems}
+                  value={draft.role}
+                  onValueChange={(role) => {
+                    if (role) setDraft({ ...draft, role: role as InviteDraft["role"] });
+                  }}
+                >
+                  <SelectTrigger className="w-full" aria-label={t("members.role")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {roleItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+          )}
+          <DialogFooter>
             <Button variant="ghost" onClick={() => setDraft(null)}>
               {t("common.cancel")}
             </Button>
-            <Button variant="primary" loading={busy} onClick={() => void invite()}>
+            <Button disabled={busy} onClick={() => void invite()}>
+              {busy && <Spinner />}
               {t("members.create")}
             </Button>
-          </>
-        }
-      >
-        {draft && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <div className="bh-form-pair">
-              <Field label={t("members.name")} required>
-                <Input value={draft.name} onChange={(v) => setDraft({ ...draft, name: v })} />
-              </Field>
-              <Field label={t("members.username")}>
-                <Input
-                  value={draft.username}
-                  onChange={(v) => setDraft({ ...draft, username: v })}
-                />
-              </Field>
-            </div>
-            <Field label={t("members.email")} required>
-              <Input
-                type="email"
-                value={draft.email}
-                onChange={(v) => setDraft({ ...draft, email: v })}
-              />
-            </Field>
-            <Field label={t("members.password")} help={t("members.passwordHelp")} required>
-              <Input
-                type="password"
-                value={draft.password}
-                onChange={(v) => setDraft({ ...draft, password: v })}
-              />
-            </Field>
-            <Field label={t("members.role")}>
-              <Select
-                label={t("members.role")}
-                value={draft.role}
-                onChange={(role) => setDraft({ ...draft, role })}
-                options={[
-                  { value: "user", label: t("members.roles.user") },
-                  { value: "admin", label: t("members.roles.admin") },
-                ]}
-              />
-            </Field>
-          </div>
-        )}
+          </DialogFooter>
+        </DialogContent>
       </Dialog>
 
-      <Dialog
+      <AlertDialog
         open={confirmRemove !== null}
-        onClose={() => setConfirmRemove(null)}
-        size="sm"
-        title={t("members.removeTitle")}
-        description={
-          confirmRemove
-            ? t("members.removeBody", { name: confirmRemove.name || confirmRemove.email })
-            : undefined
-        }
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setConfirmRemove(null)}>
-              {t("common.cancel")}
-            </Button>
+        onOpenChange={(open) => !open && setConfirmRemove(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("members.removeTitle")}</AlertDialogTitle>
+            {confirmRemove && (
+              <AlertDialogDescription>
+                {t("members.removeBody", { name: confirmRemove.name || confirmRemove.email })}
+              </AlertDialogDescription>
+            )}
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
             <Button
-              variant="danger"
-              loading={busy}
+              variant="destructive"
+              disabled={busy}
               onClick={() => confirmRemove && void remove(confirmRemove)}
             >
+              {busy && <Spinner />}
               {t("members.remove")}
             </Button>
-          </>
-        }
-      />
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

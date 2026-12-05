@@ -1,17 +1,39 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus, ShieldCheck, ShieldOff, TriangleAlert, X } from "lucide-react";
+import { HugeiconsIcon } from "@hugeicons/react";
 import {
-  Alert,
-  Badge,
-  Button,
+  Alert02Icon,
+  Cancel01Icon,
+  PlusSignIcon,
+  ShieldCheckIcon,
+  ShieldOffIcon,
+} from "@hugeicons/core-free-icons";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import {
   Dialog,
-  Input,
-  Spinner,
-  Switch,
-  Text,
-  VisuallyHidden,
-} from "@notyet.im/ui";
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
+import { toneClasses, type StatusTone } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
 import { client, unwrap } from "@/lib/api";
 import { useResource } from "@/hooks/use-resource";
 import { useSession } from "@/lib/auth-client";
@@ -209,12 +231,20 @@ export function EgressPage() {
   const loading = (status.loading && !status.data) || (rules.loading && !rules.data);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <div className="flex flex-col gap-5">
       <SettingsHeader title={t("egress.title")} description={t("egress.description")} />
 
       {(status.error || rules.error || blueprints.error || actionError) && (
-        <Alert tone="danger" title={t("egress.failed")} onDismiss={() => setActionError(null)}>
-          {actionError ?? status.error ?? rules.error ?? blueprints.error}
+        <Alert variant="destructive">
+          <AlertTitle>{t("egress.failed")}</AlertTitle>
+          <AlertDescription>
+            {actionError ?? status.error ?? rules.error ?? blueprints.error}
+          </AlertDescription>
+          <AlertAction>
+            <Button variant="ghost" size="xs" onClick={() => setActionError(null)}>
+              {t("common.close")}
+            </Button>
+          </AlertAction>
         </Alert>
       )}
 
@@ -227,26 +257,25 @@ export function EgressPage() {
       />
 
       {loading ? (
-        <div style={{ display: "grid", placeItems: "center", padding: 40 }} aria-busy="true">
-          <Spinner label={t("common.loading")} />
+        <div className="grid place-items-center p-10" aria-busy="true">
+          <Spinner aria-label={t("common.loading")} />
         </div>
       ) : (
         <>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <Text size="sm" weight="semibold" style={{ marginRight: "auto" }}>
-              {t("egress.rulesHeading")}
-            </Text>
-            <Badge tone="success" variant="subtle">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-auto text-sm font-semibold">{t("egress.rulesHeading")}</span>
+            <Badge variant="outline" className={toneClasses.success.soft}>
               {t("egress.countAllowlist", { count: onAllowlist.length })}
             </Badge>
-            <Badge tone={openPolicy.length > 0 ? "warning" : "neutral"} variant="subtle">
+            <Badge
+              variant="outline"
+              className={toneClasses[openPolicy.length > 0 ? "warning" : "neutral"].soft}
+            >
               {t("egress.countOpen", { count: openPolicy.length })}
             </Badge>
           </div>
 
-          <Text size="xs" tone="subtle">
-            {t("egress.rulesApplyNote")}
-          </Text>
+          <p className="text-xs text-muted-foreground">{t("egress.rulesApplyNote")}</p>
 
           <RuleGroup
             title={t("egress.workspaceScope")}
@@ -286,24 +315,16 @@ export function EgressPage() {
                 onRemove={(_host, index) => removeRule(owned, index)}
                 footer={
                   pending.length > 0 ? (
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 10,
-                        flexWrap: "wrap",
-                        marginTop: 10,
-                      }}
-                    >
-                      <Text size="xs" tone="subtle" style={{ flex: "1 1 200px", minWidth: 0 }}>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+                      <p className="min-w-0 flex-[1_1_200px] text-xs text-muted-foreground">
                         {t("egress.pendingDefaults", {
                           count: pending.length,
                           hosts: pending.join(", "),
                         })}
-                      </Text>
+                      </p>
                       {isAdmin && (
                         <Button
-                          variant="secondary"
+                          variant="outline"
                           size="sm"
                           disabled={busy}
                           onClick={() => copyDefaults(bp.id)}
@@ -335,61 +356,58 @@ export function EgressPage() {
 
       <Dialog
         open={confirmEnforce === true}
-        onClose={() => setConfirmEnforce(null)}
-        size="sm"
-        title={t("egress.confirmOnTitle")}
-        description={t("egress.confirmOnBody")}
-        footer={
-          <>
+        onOpenChange={(open) => !open && setConfirmEnforce(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t("egress.confirmOnTitle")}</DialogTitle>
+            <DialogDescription>{t("egress.confirmOnBody")}</DialogDescription>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">{t("egress.confirmOnDetail")}</p>
+          <DialogFooter>
             <Button variant="ghost" onClick={() => setConfirmEnforce(null)}>
               {t("common.cancel")}
             </Button>
             <Button
-              variant="primary"
-              loading={busy}
+              disabled={busy}
               onClick={() => {
                 setConfirmEnforce(null);
                 void setEnforce(true);
               }}
             >
+              {busy && <Spinner />}
               {t("egress.confirmOnAction")}
             </Button>
-          </>
-        }
-      >
-        <Text size="sm" tone="muted">
-          {t("egress.confirmOnDetail")}
-        </Text>
+          </DialogFooter>
+        </DialogContent>
       </Dialog>
 
-      <Dialog
+      <AlertDialog
         open={confirmEnforce === false}
-        onClose={() => setConfirmEnforce(null)}
-        size="sm"
-        title={t("egress.confirmOffTitle")}
-        description={t("egress.confirmOffBody")}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setConfirmEnforce(null)}>
-              {t("common.cancel")}
-            </Button>
+        onOpenChange={(open) => !open && setConfirmEnforce(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("egress.confirmOffTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("egress.confirmOffBody")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <p className="text-sm text-muted-foreground">{t("egress.confirmOffDetail")}</p>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
             <Button
-              variant="danger"
-              loading={busy}
+              variant="destructive"
+              disabled={busy}
               onClick={() => {
                 setConfirmEnforce(null);
                 void setEnforce(false);
               }}
             >
+              {busy && <Spinner />}
               {t("egress.confirmOffAction")}
             </Button>
-          </>
-        }
-      >
-        <Text size="sm" tone="muted">
-          {t("egress.confirmOffDetail")}
-        </Text>
-      </Dialog>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -426,91 +444,65 @@ function EnforcementCard({
       ? "ineffective"
       : "off";
 
-  // `as const` so the same value can name a `--ny-*` token family and a Badge
-  // tone, rather than being widened to `string` and re-derived for the badge.
   const tone = ({ enforced: "success", ineffective: "danger", off: "warning" } as const)[state];
-  const icon = {
-    enforced: <ShieldCheck size={15} strokeWidth={2} />,
-    ineffective: <TriangleAlert size={15} strokeWidth={2} />,
-    off: <ShieldOff size={15} strokeWidth={2} />,
-  }[state];
+  const icon = { enforced: ShieldCheckIcon, ineffective: Alert02Icon, off: ShieldOffIcon }[state];
 
   return (
     <section
-      style={{
-        display: "flex",
-        alignItems: "flex-start",
-        gap: 12,
-        border: `1px solid var(--ny-${tone}-border)`,
-        background: `var(--ny-${tone}-subtle)`,
-        borderRadius: 12,
-        padding: "14px 16px",
-      }}
+      className={cn(
+        "flex items-start gap-3 rounded-2xl border px-4 py-3.5",
+        toneClasses[tone].soft,
+      )}
     >
       <span
         aria-hidden
-        style={{
-          flex: "none",
-          width: 28,
-          height: 28,
-          borderRadius: 8,
-          display: "grid",
-          placeItems: "center",
-          background: "var(--ny-surface)",
-          color: `var(--ny-${tone}-text)`,
-        }}
+        className="grid size-7 flex-none place-items-center rounded-lg bg-background"
       >
-        {icon}
+        <HugeiconsIcon icon={icon} className="size-4" />
       </span>
 
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <Text size="sm" weight="semibold">
-            {t("egress.enforceTitle")}
-          </Text>
-          <Badge tone={tone} variant="outline" size="sm">
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold text-foreground">{t("egress.enforceTitle")}</span>
+          <Badge variant="outline" className={toneClasses[tone].soft}>
             {t(`egress.state.${state}` as const)}
           </Badge>
         </div>
 
-        <Text size="xs" tone="subtle" style={{ lineHeight: 1.5 }}>
+        <p className="text-xs leading-normal text-muted-foreground">
           {t(`egress.stateBody.${state}` as const)}
-        </Text>
+        </p>
 
         {state === "ineffective" && status?.reason && (
-          <Text size="xs" tone="danger" style={{ lineHeight: 1.5 }}>
+          <p className="text-xs leading-normal text-destructive">
             {t(`egress.reason.${status.reason}` as const, {
               network: status.containerNetwork ?? "—",
               host: status.harnessHost ?? "—",
             })}
-          </Text>
+          </p>
         )}
 
         {state === "enforced" && status?.containerNetwork && (
-          <Text size="xs" tone="subtle" mono>
+          <p className="text-xs text-muted-foreground">
             {t("egress.network", { network: status.containerNetwork })}
-          </Text>
+          </p>
         )}
 
         {overridden && (
-          <Text size="xs" tone="danger" style={{ lineHeight: 1.5 }}>
-            {t("egress.envOverride")}
-          </Text>
+          <p className="text-xs leading-normal text-destructive">{t("egress.envOverride")}</p>
         )}
 
         {!canEdit && (
-          <Text size="xs" tone="subtle">
-            {t("egress.enforceAdminOnly")}
-          </Text>
+          <p className="text-xs text-muted-foreground">{t("egress.enforceAdminOnly")}</p>
         )}
       </div>
 
-      <div style={{ flex: "none", marginTop: 2 }}>
+      <div className="mt-0.5 flex-none">
         <Switch
           checked={flag}
           disabled={!canEdit || busy || !status}
-          onChange={onRequest}
-          label={<VisuallyHidden>{t("egress.enforceTitle")}</VisuallyHidden>}
+          onCheckedChange={onRequest}
+          aria-label={t("egress.enforceTitle")}
         />
       </div>
     </section>
@@ -550,65 +542,53 @@ function RuleGroup({
 }) {
   const { t } = useTranslation();
 
+  const policyTone: StatusTone =
+    policy === "open" ? "warning" : policy === "none" ? "neutral" : "info";
+
   return (
-    <section
-      style={{
-        border: "1px solid var(--ny-border)",
-        borderRadius: 12,
-        background: "var(--ny-surface)",
-        padding: "13px 15px",
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <Text size="sm" weight="semibold" mono>
-          {title}
-        </Text>
-        {policy && (
-          <Badge
-            tone={policy === "open" ? "warning" : policy === "none" ? "neutral" : "info"}
-            variant="outline"
-            size="sm"
-          >
-            {policy}
-          </Badge>
-        )}
-        <span style={{ marginLeft: "auto" }}>
-          <Text size="xs" tone="subtle" numeric>
+    <Card size="sm" className="gap-0 px-4">
+      <section>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold">{title}</span>
+          {policy && (
+            <Badge variant="outline" className={toneClasses[policyTone].soft}>
+              {policy}
+            </Badge>
+          )}
+          <span className="ml-auto text-xs text-muted-foreground tabular-nums">
             {t("egress.hostCount", { count: hosts.length })}
-          </Text>
-        </span>
-      </div>
+          </span>
+        </div>
 
-      <Text as="div" size="xs" tone="subtle" style={{ marginTop: 3, lineHeight: 1.5 }}>
-        {subtitle}
-      </Text>
+        <p className="mt-1 text-xs leading-normal text-muted-foreground">{subtitle}</p>
 
-      {policy === "open" && (
-        <Text as="div" size="xs" tone="danger" style={{ marginTop: 6, lineHeight: 1.5 }}>
-          {t("egress.policyOpenNote")}
-        </Text>
-      )}
-      {policy === "none" && (
-        <Text as="div" size="xs" tone="subtle" style={{ marginTop: 6, lineHeight: 1.5 }}>
-          {t("egress.policyNoneNote")}
-        </Text>
-      )}
+        {policy === "open" && (
+          <p className="mt-1.5 text-xs leading-normal text-destructive">
+            {t("egress.policyOpenNote")}
+          </p>
+        )}
+        {policy === "none" && (
+          <p className="mt-1.5 text-xs leading-normal text-muted-foreground">
+            {t("egress.policyNoneNote")}
+          </p>
+        )}
 
-      <div style={{ marginTop: 10 }}>
-        <AllowlistEditor
-          hosts={hosts}
-          empty={empty}
-          label={inputLabel ?? title}
-          busy={busy}
-          canAdd={canEdit}
-          canRemove={removable}
-          onAdd={onAdd}
-          onRemove={onRemove}
-        />
-      </div>
+        <div className="mt-2.5">
+          <AllowlistEditor
+            hosts={hosts}
+            empty={empty}
+            label={inputLabel ?? title}
+            busy={busy}
+            canAdd={canEdit}
+            canRemove={removable}
+            onAdd={onAdd}
+            onRemove={onRemove}
+          />
+        </div>
 
-      {footer}
-    </section>
+        {footer}
+      </section>
+    </Card>
   );
 }
 
@@ -662,43 +642,30 @@ export function AllowlistEditor({
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+    <div className="flex flex-col gap-2">
       {hosts.length === 0 ? (
-        <Text size="xs" tone="subtle" style={{ lineHeight: 1.5 }}>
-          {empty}
-        </Text>
+        <p className="text-xs leading-normal text-muted-foreground">{empty}</p>
       ) : (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        <div className="flex flex-wrap gap-1.5">
           {hosts.map((host, index) => (
-            <span
+            <Badge
               key={`${host}:${index}`}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                border: "1px solid var(--ny-border)",
-                borderRadius: 6,
-                background: "var(--ny-surface-sunken)",
-                padding: canRemove ? "2px 3px 2px 8px" : "3px 8px",
-                fontFamily: "var(--ny-font-mono)",
-                fontSize: 11.5,
-                color: "var(--ny-text)",
-              }}
+              variant="outline"
+              className={cn("h-6 bg-muted/50", canRemove && "pr-0.5")}
             >
               {host}
               {canRemove && (
                 <Button
-                  iconOnly
-                  label={t("egress.removeHost", { host })}
                   variant="ghost"
-                  size="sm"
+                  size="icon-xs"
+                  aria-label={t("egress.removeHost", { host })}
                   disabled={busy}
                   onClick={() => onRemove?.(host, index)}
                 >
-                  <X size={12} />
+                  <HugeiconsIcon icon={Cancel01Icon} className="size-3" />
                 </Button>
               )}
-            </span>
+            </Badge>
           ))}
         </div>
       )}
@@ -709,34 +676,34 @@ export function AllowlistEditor({
             event.preventDefault();
             submit();
           }}
-          style={{ display: "flex", alignItems: "flex-start", gap: 8, flexWrap: "wrap" }}
+          className="flex flex-wrap items-start gap-2"
         >
-          <div style={{ flex: "1 1 220px", minWidth: 0 }}>
+          <div className="min-w-0 flex-[1_1_220px]">
             <Input
               value={draft}
-              onChange={(value) => {
-                setDraft(value);
+              onChange={(event) => {
+                setDraft(event.target.value);
                 setError(null);
               }}
-              size="sm"
+              className="h-8"
               placeholder="api.anthropic.com"
               aria-label={label}
-              invalid={error !== null}
+              aria-invalid={error !== null}
               disabled={busy}
             />
           </div>
-          <Button
-            type="submit"
-            variant="secondary"
-            size="sm"
-            iconStart={<Plus size={13} />}
-            disabled={busy || draft.trim() === ""}
-          >
+          <Button type="submit" variant="outline" size="sm" disabled={busy || draft.trim() === ""}>
+            <HugeiconsIcon icon={PlusSignIcon} className="size-4" />
             {t("egress.addHost")}
           </Button>
-          <Text size="xs" tone={error ? "danger" : "subtle"} style={{ flexBasis: "100%" }}>
+          <p
+            className={cn(
+              "basis-full text-xs",
+              error ? "text-destructive" : "text-muted-foreground",
+            )}
+          >
             {error ?? t("egress.hostHelp")}
-          </Text>
+          </p>
         </form>
       )}
     </div>

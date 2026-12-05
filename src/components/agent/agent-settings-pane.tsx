@@ -1,10 +1,38 @@
 import { useState } from "react";
-import { Badge, Button, Field, Input, Select, Textarea } from "@notyet.im/ui";
-import { Info } from "lucide-react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { InformationCircleIcon } from "@hugeicons/core-free-icons";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  InputGroupText,
+} from "@/components/ui/input-group";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { toneClasses } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
 import type { EgressPolicy } from "@/db/schema";
 import type { AgentBlueprint, AgentDetail, EffectiveEgress } from "./agent-data";
 import { describeBudget, describeEgress, describeResourceCaps, formatCents } from "./agent-facts";
-import { toneBorderVar, toneSubtleVar } from "./status-pill";
 
 /**
  * Per-agent configuration.
@@ -38,7 +66,7 @@ const EGRESS_OPTIONS: ReadonlyArray<{ value: EgressPolicy; label: string }> = [
   { value: "open", label: "open · unrestricted internet" },
 ];
 
-function Card({
+function Section({
   title,
   subtitle,
   action,
@@ -50,35 +78,14 @@ function Card({
   children: React.ReactNode;
 }) {
   return (
-    <section
-      style={{
-        border: "1px solid var(--ny-border)",
-        borderRadius: 12,
-        background: "var(--ny-surface)",
-        padding: "16px 18px",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          marginBottom: subtitle ? 3 : 10,
-        }}
-      >
-        <h3 style={{ fontSize: 13, fontWeight: 700, color: "var(--ny-text)", margin: 0 }}>
-          {title}
-        </h3>
-        {action}
-      </div>
-      {subtitle && (
-        <p style={{ fontSize: 11.5, color: "var(--ny-text-subtle)", margin: "0 0 10px" }}>
-          {subtitle}
-        </p>
-      )}
-      {children}
-    </section>
+    <Card size="sm">
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        {subtitle && <CardDescription>{subtitle}</CardDescription>}
+        {action && <CardAction>{action}</CardAction>}
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
   );
 }
 
@@ -106,35 +113,17 @@ export function AgentSettingsPane({
     : null;
   const caps = blueprint ? describeResourceCaps(blueprint) : null;
   const budget = describeBudget(agent);
-  const padding = compact ? "16px 18px" : "20px";
 
   return (
-    <div className="bh-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding }}>
-      <div style={{ maxWidth: 760, display: "flex", flexDirection: "column", gap: 14 }}>
-        <div
-          style={{
-            display: "flex",
-            gap: 10,
-            alignItems: "flex-start",
-            border: "1px solid var(--ny-border)",
-            background: "var(--ny-surface-sunken)",
-            borderRadius: 9,
-            padding: "10px 12px",
-            color: "var(--ny-text-muted)",
-          }}
-        >
-          <Info
-            size={15}
-            strokeWidth={2}
-            aria-hidden="true"
-            style={{ flex: "none", marginTop: 1 }}
-          />
-          <span style={{ fontSize: 12, lineHeight: 1.55 }}>
-            Edits here are local. The harness API has no{" "}
-            <code style={{ fontFamily: "var(--ny-font-mono)" }}>PATCH /api/agents/:id</code> yet, so
+    <div className={cn("min-h-0 flex-1 overflow-y-auto", compact ? "p-4" : "p-5")}>
+      <div className="flex max-w-3xl flex-col gap-4">
+        <Alert>
+          <HugeiconsIcon icon={InformationCircleIcon} aria-hidden="true" />
+          <AlertDescription>
+            Edits here are local. The harness API has no <code>PATCH /api/agents/:id</code> yet, so
             nothing on this tab is persisted.
-          </span>
-        </div>
+          </AlertDescription>
+        </Alert>
 
         {/*
           Three layers, and only two of them are editable here. The subtitle
@@ -146,88 +135,76 @@ export function AgentSettingsPane({
           prompt; someone who does not know the harness layer exists may try to
           re-explain the channels in here.
         */}
-        <Card
+        <Section
           title="System prompt override"
           subtitle="Replaces the blueprint's prompt. Blackhouse's own instructions are always prepended."
         >
           <Textarea
             value={systemPrompt}
-            onChange={setSystemPrompt}
+            onChange={(e) => setSystemPrompt(e.target.value)}
             rows={4}
-            size="sm"
             aria-label="System prompt override"
             placeholder={
               blueprint ? `Inherit ${blueprint.name}'s prompt` : "Inherit the blueprint's prompt"
             }
           />
-        </Card>
+        </Section>
 
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: compact ? "1fr" : "repeat(auto-fit,minmax(280px,1fr))",
-            gap: 14,
-          }}
-        >
-          <Card title="Repo & branch">
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <Field label="Repository">
+        <div className={cn("grid gap-4", !compact && "lg:grid-cols-2")}>
+          <Section title="Repo & branch">
+            <div className="flex flex-col gap-3">
+              <Field>
+                <FieldLabel htmlFor="agent-settings-repo">Repository</FieldLabel>
                 <Input
+                  id="agent-settings-repo"
                   value={repoUrl}
-                  onChange={setRepoUrl}
+                  onChange={(e) => setRepoUrl(e.target.value)}
                   placeholder="https://github.com/acme/storefront"
-                  size="sm"
                 />
               </Field>
-              <Field label="Branch">
-                <Input value={branch} onChange={setBranch} placeholder="main" size="sm" />
+              <Field>
+                <FieldLabel htmlFor="agent-settings-branch">Branch</FieldLabel>
+                <Input
+                  id="agent-settings-branch"
+                  value={branch}
+                  onChange={(e) => setBranch(e.target.value)}
+                  placeholder="main"
+                />
               </Field>
             </div>
-          </Card>
+          </Section>
 
           {/* An unset cap is rendered as absent, not as a default. A null
               `memory_bytes` means the container gets whatever the daemon
               allows — the opposite of the reassuring "4 GB RAM" this card
               used to print for every agent regardless of its blueprint. */}
-          <Card
+          <Section
             title="Resources"
             subtitle="Caps come from the blueprint."
-            action={
-              <Badge tone="neutral" variant="outline" size="sm">
-                blueprint
-              </Badge>
-            }
+            action={<Badge variant="outline">blueprint</Badge>}
           >
-            <div
-              style={{
-                display: "flex",
-                gap: 8,
-                fontFamily: "var(--ny-font-mono)",
-                fontSize: 12,
-                color: "var(--ny-text-muted)",
-              }}
-            >
-              {caps?.cpu && <span style={readOnlyChip}>{caps.cpu}</span>}
-              {caps?.memory && <span style={readOnlyChip}>{caps.memory} RAM</span>}
+            <div className="flex gap-2 text-xs text-muted-foreground">
+              {caps?.cpu && <span className={readOnlyChip}>{caps.cpu}</span>}
+              {caps?.memory && <span className={readOnlyChip}>{caps.memory} RAM</span>}
               {caps && !caps.cpu && !caps.memory && (
-                <span style={{ ...readOnlyChip, fontFamily: "var(--ny-font-sans)" }}>
+                <span className={readOnlyChip}>
                   No CPU or memory cap — this blueprint takes whatever the Docker daemon allows.
                 </span>
               )}
             </div>
-          </Card>
+          </Section>
         </div>
 
-        <Card
+        <Section
           title="Egress policy"
           action={
             egress ? (
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <Badge tone={egress.tone} variant="subtle" size="sm">
+              <span className="inline-flex items-center gap-1.5">
+                <Badge variant="outline" className={toneClasses[egress.tone].soft}>
                   {egress.label}
                 </Badge>
                 {egress.unenforced && (
-                  <Badge tone="warning" variant="solid" size="sm">
+                  <Badge variant="outline" className={toneClasses.warning.soft}>
                     not enforced
                   </Badge>
                 )}
@@ -235,121 +212,109 @@ export function AgentSettingsPane({
             ) : undefined
           }
         >
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div className="flex flex-col gap-3">
             <Select
-              options={EGRESS_OPTIONS}
+              items={EGRESS_OPTIONS}
               value={egressPolicy}
-              onChange={setEgressPolicy}
-              label="Egress policy"
-            />
-            {egress && (
-              <p style={{ fontSize: 11.5, color: "var(--ny-text-subtle)", margin: 0 }}>
-                {egress.detail}
-              </p>
-            )}
+              onValueChange={(next) => {
+                if (next) setEgressPolicy(next as EgressPolicy);
+              }}
+            >
+              <SelectTrigger aria-label="Egress policy" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {EGRESS_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {egress && <p className="text-xs text-muted-foreground">{egress.detail}</p>}
             {effectiveEgress && egressPolicy !== effectiveEgress.mode && (
-              <p style={{ fontSize: 11.5, color: "var(--ny-warning-text)", margin: 0 }}>
+              <p className={cn("text-xs", toneClasses.warning.text)}>
                 The badge is what this agent is on right now; the selection above is not applied and
                 will not be until there is a PATCH route.
               </p>
             )}
             {effectiveEgress?.mode === "allowlist" && (
-              <div
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  gap: 8,
-                  fontFamily: "var(--ny-font-mono)",
-                  fontSize: 12,
-                }}
-              >
+              <div className="flex flex-wrap gap-2">
                 {effectiveEgress.rules.map((host) => (
-                  <span
-                    key={host}
-                    style={{
-                      border: "1px solid var(--ny-border)",
-                      borderRadius: 20,
-                      padding: "3px 10px",
-                      color: "var(--ny-text-muted)",
-                    }}
-                  >
+                  <Badge key={host} variant="outline" className="text-muted-foreground">
                     {host}
-                  </span>
+                  </Badge>
                 ))}
                 {/* Zero rules is a legitimate, maximally restrictive policy —
                     deny everything outbound — and not a failed load, so it
                     says so rather than rendering an empty row. */}
                 {effectiveEgress.rules.length === 0 && (
-                  <span
-                    style={{ fontFamily: "var(--ny-font-sans)", color: "var(--ny-text-subtle)" }}
-                  >
+                  <span className="text-xs text-muted-foreground">
                     No hosts allowed. Everything outbound is denied except the harness itself.
                   </span>
                 )}
               </div>
             )}
           </div>
-        </Card>
+        </Section>
 
-        <Card
+        <Section
           title="Daily budget cap"
           subtitle={`Hitting the cap pauses @${agent.handle}: the container and the terminal session stay up and attachable, and new runs are refused until the window resets. It is not a stop.`}
         >
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <Field
-              label="Cap"
-              help="Leave empty for no cap. Resets daily at 00:00 UTC; the window rolls forward on first read."
-            >
-              <Input
-                type="number"
-                value={budgetDollars}
-                onChange={setBudgetDollars}
-                placeholder="uncapped"
-                prefix="$"
-                min={0}
-                step={1}
-                size="sm"
-              />
+          <div className="flex flex-col gap-3">
+            <Field>
+              <FieldLabel htmlFor="agent-settings-budget">Cap</FieldLabel>
+              <InputGroup>
+                <InputGroupAddon>
+                  <InputGroupText>$</InputGroupText>
+                </InputGroupAddon>
+                <InputGroupInput
+                  id="agent-settings-budget"
+                  type="number"
+                  value={budgetDollars}
+                  onChange={(e) => setBudgetDollars(e.target.value)}
+                  placeholder="uncapped"
+                  min={0}
+                  step={1}
+                />
+              </InputGroup>
+              <FieldDescription>
+                Leave empty for no cap. Resets daily at 00:00 UTC; the window rolls forward on first
+                read.
+              </FieldDescription>
             </Field>
-            <p style={{ fontSize: 11.5, color: "var(--ny-text-muted)", margin: 0 }}>
+            <p className="text-xs text-muted-foreground">
               Spent today: <strong>{formatCents(budget.spentCents)}</strong>
               {budget.capped ? ` of ${formatCents(budget.capCents!)}` : " · currently uncapped"}
               {budget.paused ? " · paused" : ""}
             </p>
           </div>
-        </Card>
+        </Section>
 
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, alignItems: "center" }}>
-          <span style={{ fontSize: 11.5, color: "var(--ny-text-subtle)" }}>
+        <div className="flex flex-wrap items-center justify-end gap-2.5">
+          <span className="text-xs text-muted-foreground">
             Saving needs a PATCH route on the agents API.
           </span>
-          <Button variant="primary" size="sm" disabled>
+          <Button size="sm" disabled>
             Save changes
           </Button>
         </div>
 
         <div
-          style={{
-            border: `1px solid ${toneBorderVar("danger")}`,
-            borderRadius: 12,
-            background: toneSubtleVar("danger"),
-            padding: "16px 18px",
-            display: "flex",
-            alignItems: "center",
-            gap: 14,
-            flexWrap: "wrap",
-          }}
+          className={cn(
+            "flex flex-wrap items-center gap-3.5 rounded-2xl border px-4 py-3",
+            toneClasses.danger.soft,
+          )}
         >
-          <div style={{ flex: 1, minWidth: 240 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--ny-danger-text)" }}>
-              Destroy agent
-            </div>
-            <div style={{ fontSize: 11.5, color: "var(--ny-text-muted)", marginTop: 2 }}>
+          <div className="min-w-60 flex-1">
+            <div className="text-sm font-semibold">Destroy agent</div>
+            <div className="mt-0.5 text-xs text-muted-foreground">
               Deletes the sandbox, its workspace and its state volume permanently. Artifacts already
               posted to channels are kept.
             </div>
           </div>
-          <Button variant="danger" size="sm" onClick={onDestroy}>
+          <Button variant="destructive" size="sm" onClick={onDestroy}>
             Destroy…
           </Button>
         </div>
@@ -358,10 +323,4 @@ export function AgentSettingsPane({
   );
 }
 
-const readOnlyChip: React.CSSProperties = {
-  flex: 1,
-  border: "1px solid var(--ny-border-strong)",
-  borderRadius: 8,
-  background: "var(--ny-surface-sunken)",
-  padding: "8px 10px",
-};
+const readOnlyChip = "flex-1 rounded-lg border bg-muted/40 px-2.5 py-2";

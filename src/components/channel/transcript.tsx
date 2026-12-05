@@ -1,6 +1,9 @@
 import { useEffect, useRef } from "react";
-import { CircleAlert, RotateCw } from "lucide-react";
-import { Button } from "@notyet.im/ui";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { AlertCircleIcon, RotateClockwiseIcon } from "@hugeicons/core-free-icons";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
 import { DispatchCard } from "./dispatch-card";
 import { dayKey, dayLabel } from "./format";
 import { MessageAgentText } from "./message-agent-text";
@@ -66,28 +69,12 @@ export function Transcript({
   let lastDay = "";
 
   return (
-    <div
-      className="bh-scroll"
-      style={{
-        flex: 1,
-        overflowY: "auto",
-        minWidth: 0,
-        padding: "22px clamp(10px, 3vw, 26px) 8px",
-      }}
-    >
-      <div
-        style={{
-          maxWidth: 820,
-          margin: "0 auto",
-          display: "flex",
-          flexDirection: "column",
-          gap: 2,
-        }}
-      >
+    <div className="min-w-0 flex-1 overflow-y-auto px-3 pt-5 pb-2 sm:px-6">
+      <div className="mx-auto flex max-w-[820px] flex-col gap-0.5">
         {error && <TranscriptError message={error} onRetry={onRetry} />}
 
         {hasMore && (
-          <div style={{ display: "flex", justifyContent: "center", padding: "2px 0 12px" }}>
+          <div className="flex justify-center pt-0.5 pb-3">
             <Button variant="ghost" size="sm" disabled={loadingMore} onClick={onLoadOlder}>
               {loadingMore ? "Loading…" : "Load older messages"}
             </Button>
@@ -119,7 +106,7 @@ export function Transcript({
             </div>
           );
         })}
-        <div ref={bottomRef} style={{ height: 8 }} />
+        <div ref={bottomRef} className="h-2" />
       </div>
     </div>
   );
@@ -165,9 +152,9 @@ function TranscriptRow({
       return <MessageTurn agent={entry.agent} turn={entry.turn} />;
     case "artifact":
       return (
-        <div style={{ display: "flex", gap: 12, padding: "2px 8px" }}>
-          <div style={{ width: 38, flex: "none" }} />
-          <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="flex gap-3 px-2 py-0.5">
+          <div className="w-[38px] shrink-0" />
+          <div className="min-w-0 flex-1">
             <ArtifactCard artifact={entry.artifact} />
           </div>
         </div>
@@ -194,76 +181,32 @@ function TranscriptRow({
  */
 function TranscriptError({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div
-      role="alert"
-      style={{
-        display: "flex",
-        alignItems: "flex-start",
-        gap: 10,
-        margin: "0 0 14px",
-        padding: "11px 13px",
-        borderRadius: 10,
-        border: "1px solid var(--ny-danger-border)",
-        background: "var(--ny-danger-subtle)",
-      }}
-    >
-      <CircleAlert
-        size={16}
-        strokeWidth={2}
-        style={{ flex: "none", marginTop: 1, color: "var(--ny-danger-text)" }}
-      />
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ny-danger-text)" }}>
-          Could not load this channel&apos;s messages
-        </div>
-        <div
-          style={{
-            fontSize: 11.5,
-            fontFamily: "var(--ny-font-mono)",
-            color: "var(--ny-text-muted)",
-            marginTop: 3,
-            overflowWrap: "anywhere",
-          }}
-        >
-          {message}
-        </div>
-      </div>
+    <Alert variant="destructive" className="mb-3.5">
+      <HugeiconsIcon icon={AlertCircleIcon} />
+      <AlertTitle>Could not load this channel&apos;s messages</AlertTitle>
+      <AlertDescription className="text-xs wrap-anywhere">{message}</AlertDescription>
       {onRetry && (
-        <Button variant="secondary" size="sm" onClick={onRetry}>
-          <RotateCw size={13} strokeWidth={2} />
-          Retry
-        </Button>
+        <AlertAction>
+          <Button variant="outline" size="sm" onClick={onRetry}>
+            <HugeiconsIcon icon={RotateClockwiseIcon} data-icon="inline-start" />
+            Retry
+          </Button>
+        </AlertAction>
       )}
-    </div>
+    </Alert>
   );
 }
 
 function TranscriptNote({ children }: { children: React.ReactNode }) {
-  return (
-    <div
-      style={{
-        padding: "26px 8px",
-        textAlign: "center",
-        fontSize: 12.5,
-        color: "var(--ny-text-subtle)",
-        fontFamily: "var(--ny-font-mono)",
-      }}
-    >
-      {children}
-    </div>
-  );
+  return <div className="px-2 py-6 text-center text-xs text-muted-foreground">{children}</div>;
 }
 
 function DayDivider({ label }: { label: string }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "4px 0 14px" }}>
-      <div style={{ flex: 1, height: 1, background: "var(--ny-border)" }} />
-      <span
-        style={{ fontSize: 11, color: "var(--ny-text-subtle)", fontFamily: "var(--ny-font-mono)" }}
-      >
-        {label}
-      </span>
-      <div style={{ flex: 1, height: 1, background: "var(--ny-border)" }} />
+    <div className="mt-1 mb-3.5 flex items-center gap-3">
+      <Separator className="flex-1" />
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <Separator className="flex-1" />
     </div>
   );
 }

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { Spinner } from "@notyet.im/ui";
-import { CirclePlay, TriangleAlert } from "lucide-react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Alert02Icon, PlayCircleIcon } from "@hugeicons/core-free-icons";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Spinner } from "@/components/ui/spinner";
 import { ApiError } from "@/lib/api";
 import {
   destroyAgent as destroyAgentRequest,
@@ -17,16 +19,15 @@ import {
   type RuntimeAvailability,
 } from "@/components/agent/agent-data";
 import { AgentHeader, isAwaitingStart, isMissingImage } from "@/components/agent/agent-header";
-import { AgentPageStyles } from "@/components/agent/agent-styles";
 import { AgentViewBar, type AgentTab, type SecondaryTab } from "@/components/agent/agent-view-bar";
 import { ConfirmDialog } from "@/components/agent/confirm-dialog";
 import { SecondaryPane } from "@/components/agent/secondary-pane";
 import { SplitPane } from "@/components/agent/split-pane";
-import { toneBorderVar, toneSubtleVar } from "@/components/agent/status-pill";
 import { TerminalPane } from "@/components/agent/terminal-pane";
 import { usePersistedLeftPct, useSplitAvailable } from "@/components/agent/use-split-layout";
 import { useResource } from "@/hooks/use-resource";
-import { toneTextVar, type StatusTone } from "@/lib/agent-status";
+import { toneClasses, type StatusTone } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
 
 /**
  * One agent — inspect and drive it.
@@ -247,8 +248,8 @@ function AgentPaneView() {
   if (!agent || !agentId) {
     return (
       <PaneShell>
-        <div style={{ flex: 1, display: "grid", placeItems: "center" }}>
-          <Spinner size="lg" label="Loading agent" />
+        <div className="grid flex-1 place-items-center">
+          <Spinner className="size-6" aria-label="Loading agent" />
         </div>
       </PaneShell>
     );
@@ -297,25 +298,10 @@ function AgentPaneView() {
       <StartupNotice agent={agent} />
 
       {actionError && (
-        <div
-          role="alert"
-          style={{
-            flex: "none",
-            display: "flex",
-            gap: 10,
-            alignItems: "center",
-            margin: "0 20px 12px",
-            padding: "9px 12px",
-            borderRadius: 9,
-            border: "1px solid var(--ny-danger-border)",
-            background: "var(--ny-danger-subtle)",
-            color: "var(--ny-danger-text)",
-            fontSize: 12.5,
-          }}
-        >
-          <TriangleAlert size={15} strokeWidth={2} aria-hidden="true" style={{ flex: "none" }} />
-          {actionError}
-        </div>
+        <Alert variant="destructive" className="mx-5 mb-3 w-auto flex-none">
+          <HugeiconsIcon icon={Alert02Icon} aria-hidden="true" />
+          <AlertDescription>{actionError}</AlertDescription>
+        </Alert>
       )}
 
       <AgentViewBar
@@ -328,11 +314,7 @@ function AgentPaneView() {
         onSplitChange={handleSplitChange}
       />
 
-      <div
-        id="agent-view-panel"
-        role="tabpanel"
-        style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "row" }}
-      >
+      <div id="agent-view-panel" role="tabpanel" className="flex min-h-0 flex-1 flex-row">
         {effectiveSplit ? (
           <SplitPane
             left={terminal}
@@ -403,32 +385,16 @@ function AgentPaneView() {
   );
 }
 
-/** Full-viewport column. This page owns its chrome; there is no app shell. */
 /**
  * Fills the shell's content area rather than the viewport.
  *
- * `height: 100%` and not `100dvh`: the shell already owns the viewport, and a
+ * `h-full` and not `100dvh`: the shell already owns the viewport, and a
  * second element claiming the full dynamic height inside it would overflow by
  * exactly the rail's header on mobile browsers.
  */
 function PaneShell({ children }: { children: React.ReactNode }) {
   return (
-    <div
-      style={{
-        height: "100%",
-        width: "100%",
-        flex: 1,
-        minHeight: 0,
-        display: "flex",
-        flexDirection: "column",
-        background: "var(--ny-bg)",
-        color: "var(--ny-text)",
-        fontFamily: "var(--ny-font-sans)",
-        fontSize: 14,
-        overflow: "hidden",
-      }}
-    >
-      <AgentPageStyles />
+    <div className="flex size-full min-h-0 flex-1 flex-col overflow-hidden bg-background text-sm text-foreground">
       {children}
     </div>
   );
@@ -459,28 +425,12 @@ function StartupNotice({ agent }: { agent: AgentDetail }) {
   // A blocked start outranks an unstarted one: the second paragraph is the
   // one with something to do in it.
   const tone: StatusTone = missingImage ? "warning" : "info";
-  const Icon = missingImage ? TriangleAlert : CirclePlay;
+  const icon = missingImage ? Alert02Icon : PlayCircleIcon;
 
   return (
-    <div
-      role="status"
-      style={{
-        flex: "none",
-        display: "flex",
-        gap: 10,
-        alignItems: "flex-start",
-        margin: "0 20px 12px",
-        padding: "10px 12px",
-        borderRadius: 9,
-        border: `1px solid ${toneBorderVar(tone)}`,
-        background: toneSubtleVar(tone),
-        color: toneTextVar(tone),
-        fontSize: 12.5,
-        lineHeight: 1.55,
-      }}
-    >
-      <Icon size={15} strokeWidth={2} aria-hidden="true" style={{ flex: "none", marginTop: 2 }} />
-      <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
+    <Alert role="status" className={cn("mx-5 mb-3 w-auto flex-none", toneClasses[tone].soft)}>
+      <HugeiconsIcon icon={icon} aria-hidden="true" />
+      <AlertDescription className="flex min-w-0 flex-col gap-1.5 text-current">
         {awaitingStart && (
           <span>
             <strong>Not started yet.</strong> Creating an agent registers it; it does not launch a
@@ -493,40 +443,24 @@ function StartupNotice({ agent }: { agent: AgentDetail }) {
             <strong>No image for this agent.</strong> Its blueprint had no built image when the
             agent was created, so Start is likely to fail with a Docker error unless the blueprint
             has been built since.{" "}
-            <Link
-              to="/settings/blueprints"
-              style={{ color: "inherit", fontWeight: 600, textDecoration: "underline" }}
-            >
+            <Link to="/settings/blueprints" className="font-semibold text-current underline">
               Build the image in Settings → Blueprints
             </Link>
             , then start the agent.
           </span>
         )}
-      </div>
-    </div>
+      </AlertDescription>
+    </Alert>
   );
 }
 
 function ErrorState({ message }: { message: string }) {
   return (
-    <div style={{ flex: 1, display: "grid", placeItems: "center", padding: 24 }}>
-      <div
-        role="alert"
-        style={{
-          maxWidth: 420,
-          textAlign: "center",
-          border: "1px solid var(--ny-danger-border)",
-          background: "var(--ny-danger-subtle)",
-          color: "var(--ny-danger-text)",
-          borderRadius: 12,
-          padding: "20px 22px",
-          fontSize: 13,
-          lineHeight: 1.6,
-        }}
-      >
-        <TriangleAlert size={20} strokeWidth={2} aria-hidden="true" />
-        <div style={{ marginTop: 8 }}>{message}</div>
-      </div>
+    <div className="grid flex-1 place-items-center p-6">
+      <Alert variant="destructive" className="max-w-md">
+        <HugeiconsIcon icon={Alert02Icon} aria-hidden="true" />
+        <AlertDescription>{message}</AlertDescription>
+      </Alert>
     </div>
   );
 }

@@ -12,11 +12,13 @@ import type { AgentStatus, AgentActivity } from "@/db/schema";
  * renders them differently for exactly this reason — a coloured dot on the
  * avatar for the process, a pill beside the handle for the activity.
  *
- * Colours are `--ny-*` semantic tokens from NotYet UI rather than literal
- * values, so light and dark both work without a second definition.
+ * Colours are Tailwind class strings, defined once here and nowhere else.
+ * `danger` uses shadcn's `destructive` token; the other tones use Tailwind's
+ * stock palette, which reads correctly on both themes. Class strings are
+ * written out in full (never built by concatenation) so Tailwind can see them.
  */
 
-/** Semantic tone names that map onto `--ny-<tone>` token families. */
+/** Semantic tone names for agent and run state. */
 export type StatusTone = "success" | "danger" | "warning" | "info" | "neutral";
 
 export interface AgentStatusEntry {
@@ -53,15 +55,49 @@ export const agentActivityConfig: Record<AgentActivity, AgentActivityEntry> = {
   unknown: { tone: "neutral", labelKey: "agentActivity.unknown", ring: false },
 };
 
-/** CSS custom-property reference for a tone's solid colour. */
-export function toneVar(tone: StatusTone): string {
-  return tone === "neutral" ? "var(--ny-text-subtle)" : `var(--ny-${tone})`;
+export interface ToneClasses {
+  /** Solid fill, for status dots. */
+  dot: string;
+  /** Foreground colour, for text and icons. */
+  text: string;
+  /** Tinted background + text + border, for pills and banners. */
+  soft: string;
+  /** Ring colour, for the busy-pulse around an avatar. */
+  ring: string;
 }
 
-/** CSS custom-property reference for a tone's text colour on a subtle background. */
-export function toneTextVar(tone: StatusTone): string {
-  return tone === "neutral" ? "var(--ny-text-subtle)" : `var(--ny-${tone}-text)`;
-}
+export const toneClasses: Record<StatusTone, ToneClasses> = {
+  success: {
+    dot: "bg-emerald-500",
+    text: "text-emerald-600 dark:text-emerald-400",
+    soft: "bg-emerald-500/10 text-emerald-700 border-emerald-500/30 dark:text-emerald-400",
+    ring: "ring-emerald-500/60",
+  },
+  warning: {
+    dot: "bg-amber-500",
+    text: "text-amber-600 dark:text-amber-400",
+    soft: "bg-amber-500/10 text-amber-700 border-amber-500/30 dark:text-amber-400",
+    ring: "ring-amber-500/60",
+  },
+  danger: {
+    dot: "bg-destructive",
+    text: "text-destructive",
+    soft: "bg-destructive/10 text-destructive border-destructive/30",
+    ring: "ring-destructive/60",
+  },
+  info: {
+    dot: "bg-sky-500",
+    text: "text-sky-600 dark:text-sky-400",
+    soft: "bg-sky-500/10 text-sky-700 border-sky-500/30 dark:text-sky-400",
+    ring: "ring-sky-500/60",
+  },
+  neutral: {
+    dot: "bg-muted-foreground/60",
+    text: "text-muted-foreground",
+    soft: "bg-muted text-muted-foreground border-border",
+    ring: "ring-muted-foreground/40",
+  },
+};
 
 /** Can this agent accept an injected prompt right now? */
 export function canAcceptInjection(status: AgentStatus): boolean {
