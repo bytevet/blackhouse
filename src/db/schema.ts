@@ -30,7 +30,8 @@ export const user = pgTable("user", {
   image: text("image"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-  role: text("role").default("user"),
+  /** `user` | `admin` — NOT NULL + CHECK since migration 0004. */
+  role: text("role").notNull().default("user"),
   banned: boolean("banned").default(false),
   banReason: text("ban_reason"),
   banExpires: timestamp("ban_expires"),
@@ -77,6 +78,30 @@ export const verification = pgTable("verification", {
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
+
+// --- Invites ---
+
+/**
+ * Single-use, expiring invite links. Blackhouse is invite-only: public sign-up
+ * is disabled and the user-create hook in `server/lib/auth.ts` refuses any
+ * HTTP-originated account (GitHub OAuth) that does not present one. Only the
+ * sha256 of the token is stored — the link is shown once, at creation.
+ */
+export const invites = pgTable(
+  "invites",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tokenHash: text("token_hash").notNull().unique(),
+    role: text("role").notNull().default("user"),
+    note: text("note"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    expiresAt: timestamp("expires_at").notNull(),
+    usedAt: timestamp("used_at"),
+    usedBy: text("used_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [check("invites_role_valid", sql`${table.role} IN ('user', 'admin')`)],
+);
 
 // --- Enums ---
 
@@ -331,7 +356,7 @@ export const agents = pgTable(
 
     gitRepoUrl: text("git_repo_url"),
     gitBranch: text("git_branch").default("main"),
-    /** One-line "what I'm up to", written by `update-title.sh`. Replaces
+    /** One-line "what I'm up to", written by the `set_status` MCP tool. Replaces
      *  the old `coding_sessions.agent_title`. */
     statusLine: text("status_line"),
     systemPromptOverride: text("system_prompt_override"),
@@ -347,6 +372,10 @@ export const agents = pgTable(
     /** Paused ≠ stopped: the container and TUI stay up and attachable,
      *  but new runs are refused. Set when the daily cap is crossed. */
     pausedAt: timestamp("paused_at"),
+    /** Started by an admin to sign its CLI in: the PTY runs the preset's
+     *  `loginCommand` instead of the agent, and no run is delivered to it
+     *  (`canReceiveQueuedRun`). Cleared by the next normal start. */
+    loginMode: boolean("login_mode").notNull().default(false),
 
     /** Lifetime, for reporting. Budget uses the daily counters above. */
     tokensIn: bigint("tokens_in", { mode: "number" }).notNull().default(0),
@@ -369,6 +398,24 @@ export const agents = pgTable(
       .where(sql`container_id IS NOT NULL AND status <> 'destroyed'`),
   ],
 );
+
+/**
+ * Provider API keys, one per CLI, set by an admin. Write-only through the API:
+ * the value is AES-256-GCM encrypted under a key derived from
+ * `BETTER_AUTH_SECRET` (`server/lib/credential-crypto.ts`) and only ever
+ * decrypted into an agent container's environment at start.
+ */
+export const providerCredentials = pgTable("provider_credentials", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  /** `claude-code` | `codex` | `antigravity`. One key per CLI. */
+  cli: agentCliEnum("cli").notNull().unique(),
+  /** base64 of iv(12) ‖ tag(16) ‖ ciphertext. */
+  ciphertext: text("ciphertext").notNull(),
+  /** Last four characters, so an admin can tell which key is set. */
+  last4: text("last4").notNull(),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
 
 // --- Channels ---
 
@@ -418,7 +465,7 @@ export const channelMembers = pgTable(
     /** Humans: drives the unread pill. */
     lastReadAt: timestamp("last_read_at"),
     /** Agents: the last `messages.seq` this agent has consumed via
-     *  `read.sh`. Replaces the old per-message ack rows — one cursor per
+     *  the `read_channel` tool. Replaces the old per-message ack rows — one cursor per
      *  member instead of a row per delivery. */
     cursorSeq: bigint("cursor_seq", { mode: "number" }).notNull().default(0),
     createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -478,7 +525,7 @@ export const messages = pgTable(
     /** Tool name for `event` rows, artifact ref for `artifact` rows,
      *  dispatch id for `dispatch_request` rows. */
     metadata: jsonb("metadata").$type<Record<string, unknown> | null>(),
-    /** Dedup key for agent-authored posts (`post.sh` retries). Matched
+    /** Dedup key for agent-authored posts (`post_message` request_id retries). Matched
      *  within a 60s window in app code — see the index note below. */
     requestId: text("request_id"),
     runId: uuid("run_id").references((): AnyPgColumn => runs.id, { onDelete: "set null" }),
@@ -668,7 +715,7 @@ export const agentEvents = pgTable(
   ],
 );
 
-/** Inline result/file/link cards in the transcript. `submit-result.sh`
+/** Inline result/file/link cards in the transcript. The `submit_artifact` tool
  *  posts one of these instead of writing `coding_sessions.result_html`. */
 export const artifacts = pgTable(
   "artifacts",

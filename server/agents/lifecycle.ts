@@ -18,6 +18,9 @@ import {
   resolvConfMount,
 } from "./agent-resolv-conf.js";
 import { composeSystemPrompt } from "./system-prompt.js";
+import { AUTH_MOUNT_PATH, getPreset, isCredentialCli } from "./cli-presets.js";
+import { decryptCredential } from "../lib/credential-crypto.js";
+import { getPtyHub } from "./pty-hub.js";
 
 type AgentRow = typeof schema.agents.$inferSelect;
 type BlueprintRow = typeof schema.agentBlueprints.$inferSelect;
@@ -96,9 +99,15 @@ export function buildAgentSpec(
      * `server/agents/agent-resolv-conf.ts` for why it cannot be a local write.
      */
     resolvConfSource?: string;
+    /**
+     * The admin-set provider API key for this blueprint's CLI, already
+     * decrypted by the caller (`loadProviderApiKey`) — this function is pure.
+     */
+    apiKey?: string;
   } = { blackhouseUrl: "" },
 ): SandboxSpec {
   const stateMountPath = blueprint.stateMountPath || DEFAULT_STATE_MOUNT_PATH;
+  const credentials = credentialPlan(agent, blueprint, opts.apiKey);
 
   const env: string[] = [
     `BLACKHOUSE_URL=${opts.blackhouseUrl}`,
@@ -132,7 +141,7 @@ export function buildAgentSpec(
    * that has ever run received a system prompt at all. An agent asked for an
    * HTML report duly built one and published it to an external artifact service
    * its CLI ships with, because nothing had told it Blackhouse has channels or
-   * that `submit-result.sh` is how a human sees anything.
+   * that `submit_artifact` is how a human sees anything.
    *
    * `composeSystemPrompt` prepends the harness facts, so the variable is now
    * always non-empty; the entrypoint writes it to a file regardless.
@@ -146,6 +155,10 @@ export function buildAgentSpec(
   );
   if (agent.gitRepoUrl) env.push(`GIT_REPO_URL=${agent.gitRepoUrl}`);
   if (agent.gitBranch) env.push(`GIT_BRANCH=${agent.gitBranch}`);
+
+  // Credentials before the blueprint's own envVars, so a key an operator set
+  // on one blueprint still overrides the workspace-wide one.
+  env.push(...credentials.env);
 
   for (const entry of blueprint.envVars ?? []) {
     env.push(`${entry.key}=${entry.value}`);
@@ -163,6 +176,7 @@ export function buildAgentSpec(
   for (const mount of blueprint.volumeMounts ?? []) {
     mounts.push({ source: mount.name, target: mount.mountPath });
   }
+  if (credentials.authMount) mounts.push(credentials.authMount);
 
   // Set only for runtimes that cannot reach Docker's embedded resolver: a
   // real resolv.conf from the Docker host, bind-mounted over the one Docker
@@ -202,6 +216,74 @@ export function buildAgentSpec(
   };
 }
 
+/**
+ * How an agent authenticates to its provider. Pure; the spec builder applies it.
+ *
+ * - **apikey** — an admin stored a key for this CLI (or the blueprint's own
+ *   envVars carry one). It is injected as the CLI's env var.
+ * - **login** — no key: the CLI's shared auth volume is mounted at
+ *   `~/.blackhouse-auth` and `setup.mjs` symlinks the credential file into it,
+ *   so one admin login serves every agent of this kind.
+ *
+ * `agent.loginMode` (an admin pressed "Sign in") forces login mode, withholds
+ * the key so the CLI actually prompts, and swaps the PTY's command for the
+ * preset's `loginCommand`.
+ */
+export function credentialPlan(
+  agent: Pick<AgentRow, "loginMode">,
+  blueprint: Pick<BlueprintRow, "cli" | "envVars">,
+  apiKey: string | undefined,
+): {
+  mode: "apikey" | "login" | null;
+  env: string[];
+  authMount?: { source: string; target: string };
+} {
+  const preset = getPreset(blueprint.cli);
+  if (!preset.credentialEnv) return { mode: null, env: [] };
+
+  const loginMode = Boolean(agent.loginMode);
+  const blueprintHasKey = (blueprint.envVars ?? []).some(
+    (e) => e.key === preset.credentialEnv && e.value,
+  );
+  const mode = !loginMode && (apiKey || blueprintHasKey) ? "apikey" : "login";
+
+  const env = [`BLACKHOUSE_CREDENTIAL_MODE=${mode}`];
+  if (mode === "apikey" && apiKey) env.push(`${preset.credentialEnv}=${apiKey}`);
+  if (loginMode) {
+    env.push("BLACKHOUSE_LOGIN_MODE=1");
+    if (preset.loginCommand) env.push(`BLACKHOUSE_LOGIN_COMMAND=${preset.loginCommand}`);
+  }
+  const authMount =
+    mode === "login" && preset.authVolume
+      ? { source: preset.authVolume, target: AUTH_MOUNT_PATH }
+      : undefined;
+  return { mode, env, authMount };
+}
+
+/**
+ * The admin-set API key for a CLI, decrypted. Undefined when none is set or it
+ * cannot be decrypted (e.g. `BETTER_AUTH_SECRET` rotated) — the agent then
+ * starts in login mode, which is visible, rather than not starting at all.
+ */
+export async function loadProviderApiKey(cli: string): Promise<string | undefined> {
+  if (!isCredentialCli(cli)) return undefined;
+  const [row] = await db
+    .select()
+    .from(schema.providerCredentials)
+    .where(eq(schema.providerCredentials.cli, cli))
+    .limit(1);
+  if (!row) return undefined;
+  try {
+    return decryptCredential(row.ciphertext);
+  } catch (err) {
+    console.warn(
+      `[blackhouse] provider credential for ${cli} could not be decrypted (was BETTER_AUTH_SECRET ` +
+        `rotated?) — starting without it: ${err instanceof Error ? err.message : err}`,
+    );
+    return undefined;
+  }
+}
+
 export function handleFor(agent: AgentRow): SandboxHandle | null {
   if (!agent.containerId) return null;
   return {
@@ -218,9 +300,22 @@ export function handleFor(agent: AgentRow): SandboxHandle | null {
  * to runc is the common case, and an invisible fallback would leave someone
  * believing they have isolation they do not have.
  */
-export async function startAgent(agentId: string): Promise<AgentRow> {
-  const [agent] = await db.select().from(schema.agents).where(eq(schema.agents.id, agentId));
-  if (!agent) throw new Error("Agent not found");
+export async function startAgent(
+  agentId: string,
+  opts: {
+    /**
+     * Start the agent to sign its CLI in: the PTY runs the preset's
+     * `loginCommand` and no runs are delivered until a normal start. A running
+     * container in the other mode is rebuilt, because env binds at creation.
+     */
+    loginMode?: boolean;
+  } = {},
+): Promise<AgentRow> {
+  const [found] = await db.select().from(schema.agents).where(eq(schema.agents.id, agentId));
+  if (!found) throw new Error("Agent not found");
+  const wantLogin = Boolean(opts.loginMode);
+  const modeChanged = found.loginMode !== wantLogin;
+  const agent = modeChanged ? { ...found, loginMode: wantLogin } : found;
 
   /**
    * Whether an agent is running is a question for the runtime, not the row.
@@ -244,7 +339,7 @@ export async function startAgent(agentId: string): Promise<AgentRow> {
       .inspect(existing)
       .catch(() => null);
 
-    if (inspected?.running) {
+    if (inspected?.running && !modeChanged) {
       if (agent.status === "running") return agent;
       const [corrected] = await db
         .update(schema.agents)
@@ -345,6 +440,7 @@ export async function startAgent(agentId: string): Promise<AgentRow> {
     hostAliases,
     dns,
     resolvConfSource: resolv.mount?.source,
+    apiKey: agent.loginMode ? undefined : await loadProviderApiKey(blueprint.cli),
   });
 
   const handle = await driver.create(spec);
@@ -359,10 +455,22 @@ export async function startAgent(agentId: string): Promise<AgentRow> {
       runtimeUsed: resolution.effective,
       status: "running",
       activity: "unknown",
+      loginMode: agent.loginMode,
       updatedAt: new Date(),
     })
     .where(eq(schema.agents.id, agent.id))
     .returning();
+
+  // Attach now rather than when someone opens the terminal: PTY quiescence is
+  // the idle signal for every CLI, and the activity watcher can only measure
+  // a stream it holds. Best effort — the watcher retries on its own tick.
+  try {
+    void getPtyHub()
+      .ensureAttached(agent.id)
+      .catch(() => {});
+  } catch {
+    // Hub not configured (tests, scripts). The watcher attaches at boot.
+  }
 
   return updated;
 }

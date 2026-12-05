@@ -51,7 +51,7 @@ import { useResource } from "@/hooks/use-resource";
 import { useSession } from "@/lib/auth-client";
 import { SettingsHeader } from "@/layouts/settings-layout";
 import { timeAgo } from "@/lib/time";
-import { AGENT_PRESETS, PRESET_OPTIONS, type PresetId } from "@/lib/agent-presets";
+import { AGENT_PRESETS, PRESET_OPTIONS, type PresetId } from "@server/agents/cli-presets";
 // The chip-and-input editor the egress screen is built around. Shared rather
 // than re-cut here so a host typed in one place is tidied the same way in the
 // other — this form seeds the list, that page edits what the proxy reads.

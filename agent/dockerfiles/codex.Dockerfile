@@ -34,7 +34,7 @@ RUN cd /opt/blackhouse/browser-service \
 
 # $BROWSER shim — tools that respect $BROWSER/xdg-open route into the
 # embedded browser tab via this script.
-COPY agent/skills/blackhouse/browser-shim.sh /opt/blackhouse/browser-shim.sh
+COPY agent/browser-shim.sh /opt/blackhouse/browser-shim.sh
 RUN chmod +x /opt/blackhouse/browser-shim.sh
 ENV BROWSER=/opt/blackhouse/browser-shim.sh
 
@@ -62,8 +62,8 @@ RUN groupadd --gid 1001 workspace \
 
 # Pre-create volume mount directories as workspace user so Docker
 # preserves ownership when mounting named volumes (avoids root:root)
-RUN mkdir -p /workspace /home/workspace/.codex \
-    && chown -R workspace:workspace /workspace /home/workspace/.codex
+RUN mkdir -p /workspace /home/workspace/.codex /home/workspace/.blackhouse-auth \
+    && chown -R workspace:workspace /workspace /home/workspace
 WORKDIR /workspace
 
 # Copy entrypoint

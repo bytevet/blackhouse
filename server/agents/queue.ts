@@ -23,11 +23,11 @@ type RunRow = typeof schema.runs.$inferSelect;
  *
  * Two triggers, deliberately:
  *
- * - The sidecar's `state` report, which is the low-latency path — an agent that
- *   has just gone idle drains within one request.
- * - The background tick, which is the safety net. PTY-scrape adapters have no
- *   in-container state reporter, and any dropped request would otherwise strand
- *   a run forever. Draining is idempotent, so both firing is harmless.
+ * - The activity watcher's idle edge (`server/agents/activity.ts`), the
+ *   low-latency path — it is the single writer of `agents.activity` and drains
+ *   exactly once each time an agent goes idle, for every CLI.
+ * - The background tick, which is the safety net. Draining is idempotent (the
+ *   claim below is a conditional update), so both firing is harmless.
  */
 
 /**
@@ -41,6 +41,13 @@ export async function deliverRun(
   agent: AgentRow,
   run: Pick<RunRow, "id" | "prompt" | "injectionMode" | "channelId">,
 ): Promise<void> {
+  // An agent in login mode has a sign-in flow on its PTY, not the agent CLI.
+  // A prompt typed there would be answered by `claude /login` or a device-code
+  // screen — or worse, pasted into a password field.
+  if (agent.loginMode) {
+    throw new Error(`@${agent.handle} is in login mode; runs are delivered after a normal start.`);
+  }
+
   const [blueprint] = await db
     .select({ cli: schema.agentBlueprints.cli })
     .from(schema.agentBlueprints)
@@ -91,8 +98,9 @@ export async function deliverRun(
     .set({ status: "running", startedAt: new Date() })
     .where(eq(schema.runs.id, run.id));
 
-  // Optimistic: the sidecar corrects this on its next heartbeat, but marking
-  // busy immediately stops a second mention racing in behind this one.
+  // Optimistic: the activity watcher re-derives this every second (and holds
+  // busy for `minBusyAfterInjectMs` anyway), but marking busy immediately
+  // stops a second mention racing in behind this one.
   await db
     .update(schema.agents)
     .set({ activity: "busy", activityUpdatedAt: new Date() })
@@ -122,13 +130,17 @@ export async function deliverRun(
  * risk of this function lives.
  */
 export function canReceiveQueuedRun(
-  agent: Pick<AgentRow, "status" | "containerId" | "pausedAt" | "activity">,
+  agent: Pick<AgentRow, "status" | "containerId" | "pausedAt" | "activity"> &
+    Partial<Pick<AgentRow, "loginMode">>,
 ): boolean {
   if (agent.status !== "running") return false;
   if (!agent.containerId) return false;
   if (agent.pausedAt) return false;
-  // Only `idle`. `unknown` means the sidecar has gone quiet, and injecting into
-  // an agent whose state we cannot see is the case queue mode exists to avoid.
+  // Signing in: the PTY belongs to a login flow, not the agent.
+  if (agent.loginMode) return false;
+  // Only `idle`. `unknown` means the watcher cannot see the PTY (not attached),
+  // and injecting into an agent whose state we cannot see is the case queue
+  // mode exists to avoid.
   return agent.activity === "idle";
 }
 
@@ -202,6 +214,7 @@ export async function drainQueuedRuns(): Promise<number> {
         eq(schema.agents.status, "running"),
         eq(schema.agents.activity, "idle"),
         isNull(schema.agents.pausedAt),
+        eq(schema.agents.loginMode, false),
         ne(schema.agents.containerId, ""),
       ),
     );

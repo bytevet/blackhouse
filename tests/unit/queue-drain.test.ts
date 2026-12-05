@@ -32,7 +32,7 @@ describe("canReceiveQueuedRun", () => {
   });
 
   it("holds when activity is unknown", () => {
-    // `unknown` means the sidecar has gone quiet. Injecting into an agent whose
+    // `unknown` means the watcher cannot see the PTY. Injecting into an agent whose
     // state we cannot see is precisely what queue mode exists to avoid, so an
     // absent signal must not be read as permission.
     expect(canReceiveQueuedRun(agent({ activity: "unknown" }))).toBe(false);
@@ -56,6 +56,11 @@ describe("canReceiveQueuedRun", () => {
     // human set.
     expect(canReceiveQueuedRun(agent({ pausedAt: new Date() }))).toBe(false);
   });
+
+  it("holds while the agent is signing in — the PTY belongs to a login flow", () => {
+    expect(canReceiveQueuedRun(agent({ loginMode: true }))).toBe(false);
+    expect(canReceiveQueuedRun(agent({ loginMode: false }))).toBe(true);
+  });
 });
 
 describe("the drain is actually wired up", () => {
@@ -63,19 +68,29 @@ describe("the drain is actually wired up", () => {
   // tests of `drainAgentQueue` would all have passed while the queue silently
   // never drained.
 
-  it("fires from the sidecar's idle report — the low-latency path", () => {
-    const src = readFileSync("server/api/agent-runtime.ts", "utf8");
+  it("fires from the activity watcher's idle edge — the low-latency path", () => {
+    // The sidecar's `/state` used to be the only trigger, and only Claude has
+    // a sidecar adapter — Codex and Antigravity never drained at all. The
+    // watcher sees every CLI's PTY.
+    const src = readFileSync("server/agents/activity.ts", "utf8");
+    expect(src).toMatch(/decided === "idle"[\s\S]*deps\.drain\(/);
     expect(src).toContain("drainAgentQueue");
+    const index = readFileSync("server/index.ts", "utf8");
+    expect(index).toContain("startActivityWatcher()");
+  });
+
+  it("the sidecar's /state no longer writes activity or drains", () => {
+    const src = readFileSync("server/api/agent-runtime.ts", "utf8");
     const state = src.slice(src.indexOf('.post("/state"'));
-    expect(state.slice(0, state.indexOf('.post("/title"'))).toMatch(
-      /activity === "idle"[\s\S]*drainAgentQueue/,
-    );
+    const body = state.slice(0, state.indexOf('.post("/title"'));
+    expect(body).toContain("noteSidecarState");
+    expect(body).not.toContain("drainAgentQueue");
+    expect(body).not.toContain("db.update");
   });
 
   it("also fires from the background tick — the safety net", () => {
-    // PTY-scrape adapters have no in-container state reporter, so the idle
-    // report above never arrives for them. Without the sweep they could never
-    // drain at all.
+    // A dropped edge (a failed drain, a restart mid-tick) must not strand a
+    // run forever.
     const src = readFileSync("server/lib/scheduler.ts", "utf8");
     expect(src).toContain("drainQueuedRuns");
     expect(src.slice(src.indexOf("startBackgroundJobs"))).toContain("drainQueuedRuns");

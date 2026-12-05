@@ -90,8 +90,6 @@ export interface PtyHubOptions {
   scrollbackLimit?: number;
 }
 
-export type DataListener = (chunk: Buffer) => void;
-
 interface PtySession {
   targetId: string;
   containerId: string;
@@ -100,13 +98,15 @@ interface PtySession {
   scrollbackSize: number;
   errored: boolean;
   peers: Set<PtyPeer>;
-  listeners: Set<DataListener>;
   cols: number;
   rows: number;
   /** Epoch ms of the last output chunk. The server-side idle signal. */
   lastOutputAt: number;
   /** True while an injection holds the write mutex. */
   injecting: boolean;
+  /** Epoch ms the last injection finished writing, or 0. Feeds the activity
+   *  watcher's busy floor (`minBusyAfterInjectMs`). */
+  lastInjectAt: number;
   /** Peer keystrokes captured during an injection, flushed after it. */
   pendingPeerInput: Buffer[];
   pendingPeerBytes: number;
@@ -301,11 +301,11 @@ export class PtyHub {
       scrollbackSize: 0,
       errored: false,
       peers: new Set(),
-      listeners: new Set(),
       cols: DEFAULT_COLS,
       rows: DEFAULT_ROWS,
       lastOutputAt: Date.now(),
       injecting: false,
+      lastInjectAt: 0,
       pendingPeerInput: [],
       pendingPeerBytes: 0,
     };
@@ -352,8 +352,9 @@ export class PtyHub {
         if (chunk.length === 0) return;
       }
 
-      // Every chunk timestamps the session — this is the idle signal that
-      // queue-mode dispatch reads via lastOutputAt().
+      // Every chunk timestamps the session — this is the quiescence signal
+      // the activity watcher (`server/agents/activity.ts`) reads via
+      // quietForMs(), and it is the idle signal for every CLI.
       session.lastOutputAt = Date.now();
 
       // Cache in scrollback ring buffer
@@ -371,15 +372,6 @@ export class PtyHub {
           p.send(data);
         } catch {
           session.peers.delete(p);
-        }
-      }
-
-      // Fan out to server-side consumers (PTY-scrape sidecar, idle watchers)
-      for (const listener of session.listeners) {
-        try {
-          listener(chunk);
-        } catch {
-          // a bad listener must never break the terminal
         }
       }
     });
@@ -401,7 +393,6 @@ export class PtyHub {
         }
       }
       session.peers.clear();
-      session.listeners.clear();
     });
 
     return session;
@@ -413,7 +404,6 @@ export class PtyHub {
     if (!session) return;
     this.sessions.delete(targetId);
     this.locks.delete(targetId);
-    session.listeners.clear();
     for (const p of session.peers) {
       try {
         p.close(1000, "Detached");
@@ -482,20 +472,7 @@ export class PtyHub {
     return this.sessions.get(targetId)?.peers.size ?? 0;
   }
 
-  // --- output taps ----------------------------------------------------------
-
-  /**
-   * Subscribe to raw (header-stripped) PTY output. Returns an unsubscribe.
-   * The Phase 4 PTY-scrape adapter consumes this.
-   */
-  onData(targetId: string, cb: DataListener): () => void {
-    const session = this.sessions.get(targetId);
-    if (!session) return () => {};
-    session.listeners.add(cb);
-    return () => {
-      session.listeners.delete(cb);
-    };
-  }
+  // --- idle signal ----------------------------------------------------------
 
   /** Epoch ms of the last PTY output, or undefined if not attached. */
   lastOutputAt(targetId: string): number | undefined {
@@ -506,6 +483,12 @@ export class PtyHub {
   quietForMs(targetId: string, now = Date.now()): number {
     const last = this.lastOutputAt(targetId);
     return last === undefined ? Infinity : now - last;
+  }
+
+  /** Milliseconds since the last injection finished. Infinity if none. */
+  msSinceInject(targetId: string, now = Date.now()): number {
+    const last = this.sessions.get(targetId)?.lastInjectAt;
+    return last ? now - last : Infinity;
   }
 
   /** Scrollback tail, for "what did the TUI actually do?" forensics. */
@@ -623,6 +606,7 @@ export class PtyHub {
         // the flush queue behind this mutex holder instead of being buffered
         // into a batch nobody drains.
         session.injecting = false;
+        session.lastInjectAt = Date.now();
         if (session.pendingPeerInput.length > 0) {
           const pending = Buffer.concat(session.pendingPeerInput);
           session.pendingPeerInput = [];

@@ -27,6 +27,8 @@ export type StreamEvent =
   // Membership changed. Carries no rows: an open dialog refetches, and the
   // header only needs to know its counts are stale.
   | { type: "channel.members"; channelId: string }
+  | { type: "channel.updated"; channelId: string }
+  | { type: "channel.deleted"; channelId: string }
   | { type: "agent.created"; agentId: string }
   | { type: "agent.removed"; agentId: string }
   | { type: "agent.status_line"; agentId: string; statusLine: string | null }

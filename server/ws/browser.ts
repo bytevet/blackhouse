@@ -2,14 +2,17 @@ import { Hono } from "hono";
 import type { WSContext } from "hono/ws";
 import type { createNodeWebSocket } from "@hono/node-ws";
 import WebSocket, { type RawData } from "ws";
-import { validateAgentForContainer } from "../lib/agent-ws-auth.js";
+import { resolveRunningContainer } from "../lib/agent-ws-auth.js";
+import { authMiddleware } from "../middleware/auth.js";
+import { requireAgentAttach } from "../middleware/agent-attach.js";
 import { getContainerEndpoint } from "../lib/docker.js";
 import { dataToBuffer, rawDataToArrayBuffer } from "../lib/ws-binary.js";
 
 /**
  * Browser WebSocket proxy.
  *
- * Client connects to `ws://server/api/browser-ws/:agentId?token=<sess>`.
+ * Client connects to `ws://server/api/browser-ws/:agentId`; the session cookie on the
+ * upgrade request authenticates it (`authMiddleware` + `requireAgentAttach`).
  * After auth, we open a server-side WS to the in-container browser-service
  * at `ws://127.0.0.1:<hostPort>/browser/ws` and pipe binary frames in both
  * directions: screencast (0x80/0x81/0x83–0x86) downstream and input events
@@ -64,9 +67,10 @@ export function createBrowserWsRoute(
 
   app.get(
     "/:agentId",
+    authMiddleware,
+    requireAgentAttach,
     upgradeWebSocket((c) => {
       const agentId = c.req.param("agentId")!;
-      const token = c.req.query("token");
 
       let upstream: WebSocket | null = null;
       // Frames the client sent before the upstream WS finished its async
@@ -80,10 +84,10 @@ export function createBrowserWsRoute(
 
       return {
         async onOpen(_evt, ws) {
-          const auth = await validateAgentForContainer(agentId, token);
+          const auth = await resolveRunningContainer(agentId);
           if (!auth) {
             try {
-              ws.send("[Auth failed or agent not running]");
+              ws.send("[Agent not running]");
             } catch {
               /* peer gone */
             }

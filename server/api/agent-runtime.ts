@@ -5,7 +5,7 @@ import { db } from "../db/index.js";
 import * as schema from "../db/schema.js";
 import { authAgentToken, bearerToken } from "../lib/agent-token-auth.js";
 import { streamBus } from "../lib/stream-bus.js";
-import { drainAgentQueue } from "../agents/queue.js";
+import { noteSidecarState } from "../agents/activity.js";
 import {
   ingestSchema,
   stateSchema,
@@ -23,7 +23,7 @@ type AgentRow = typeof schema.agents.$inferSelect;
 
 /**
  * Endpoints called from *inside* agent containers — by the sidecar and by the
- * skill scripts. Authenticated with the per-agent bearer token rather than a
+ * Blackhouse MCP server (`agent/sidecar/mcp.mjs`). Authenticated with the per-agent bearer token rather than a
  * Better Auth cookie, which containers do not have.
  */
 const app = new Hono();
@@ -165,7 +165,18 @@ const routes = app
     return c.json({ accepted, skipped: parsed.data.events.length - accepted });
   })
 
-  /** Activity heartbeat — this is what gates queued injection. */
+  /**
+   * The sidecar's activity report — a busy HINT, nothing more.
+   *
+   * This used to write `agents.activity` and trigger the queue drain, which
+   * made the Claude sidecar the only thing that could ever mark an agent idle;
+   * Codex and Antigravity agents stuck at `busy` forever after one delivery.
+   * The activity watcher (`server/agents/activity.ts`) is now the single
+   * writer, deciding from PTY quiescence for every CLI. What the session log
+   * still knows that the terminal does not — a tool call outstanding behind a
+   * quiet screen — arrives here and can hold the agent busy; it can never
+   * release it.
+   */
   .post("/state", async (c) => {
     const agent = await callerAgent(c);
     if (agent instanceof Response) return agent;
@@ -173,30 +184,7 @@ const routes = app
     const parsed = stateSchema.safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json({ error: "Invalid state" }, 400);
 
-    await db
-      .update(schema.agents)
-      .set({ activity: parsed.data.activity, activityUpdatedAt: new Date() })
-      .where(eq(schema.agents.id, agent.id));
-
-    streamBus.emit(`agent:${agent.id}`, {
-      type: "agent.status",
-      agentId: agent.id,
-      status: agent.status,
-      activity: parsed.data.activity,
-    });
-
-    // The moment the queue promise comes due. A mention posted while this agent
-    // was busy told the poster "delivers when idle" and parked the run; this is
-    // where that is honoured, and it is the low-latency half of the drain — the
-    // background sweep exists only to cover adapters with no state reporter.
-    // Not awaited: draining injects a prompt and sleeps between chunks, and the
-    // sidecar's heartbeat must not block on it.
-    if (parsed.data.activity === "idle") {
-      void drainAgentQueue(agent.id).catch((err) =>
-        console.error(`[blackhouse] drain for agent ${agent.id} failed:`, err),
-      );
-    }
-
+    noteSidecarState(agent.id, parsed.data.activity);
     return c.json({ ok: true });
   })
 
@@ -260,8 +248,8 @@ const routes = app
    * Agents need this to catch up on a room before acting, and the failure mode
    * if it is missing is genuinely dangerous: an agent that cannot distinguish
    * "no history returned" from "the channel is empty" will treat silence as
-   * consensus and proceed. `read.sh` exits non-zero and says so explicitly
-   * rather than printing nothing.
+   * consensus and proceed. The `read_channel` tool returns an error for a
+   * failed read and says "no messages" only for a genuinely empty channel.
    *
    * Returns oldest-first, which is the order an agent wants to read.
    */
@@ -269,8 +257,14 @@ const routes = app
     const agent = await callerAgent(c);
     if (agent instanceof Response) return agent;
 
-    const channel = await resolveChannel(c.req.param("key")!);
-    if (!channel) return c.json({ error: "Channel not found" }, 404);
+    // Same rule as writing: a private channel (or DM) reads as "not found" to
+    // an agent that is not in it. This route used to hand any agent any room.
+    const resolved = await resolveWritableChannel(agent.id, {
+      source: "explicit",
+      key: c.req.param("key")!,
+    });
+    if ("error" in resolved) return resolved.error;
+    const channel = resolved.channel;
 
     const limit = Math.min(Number(c.req.query("limit") ?? 50) || 50, 200);
 
@@ -366,7 +360,7 @@ const routes = app
    *
    * This does NOT dispatch. It creates a pending card in the channel that a
    * human approves, unless the channel has auto-approve on. The agent must not
-   * assume its peer received anything — the skill script says so too.
+   * assume its peer received anything — the `request_dispatch` tool says so too.
    */
   .post("/mention", async (c) => {
     const agent = await callerAgent(c);
@@ -374,15 +368,24 @@ const routes = app
 
     const parsed = z
       .object({
-        channel: z.string().min(1),
+        // Optional, like posting: the run in flight names the channel.
+        channel: z.string().min(1).optional(),
         handle: z.string().min(1).max(40),
         prompt: z.string().min(1).max(20_000),
       })
       .safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json({ error: "Invalid dispatch request" }, 400);
 
-    const channel = await resolveChannel(parsed.data.channel);
-    if (!channel) return c.json({ error: "Channel not found" }, 404);
+    const openRun = await openRunFor(agent.id);
+    const resolved = await resolveWritableChannel(
+      agent.id,
+      resolveTargetChannel({
+        explicitKey: parsed.data.channel,
+        openRunChannelId: openRun?.channelId,
+      }),
+    );
+    if ("error" in resolved) return resolved.error;
+    const channel = resolved.channel;
 
     const targetHandle = parsed.data.handle.replace(/^@/, "").toLowerCase();
     if (targetHandle === agent.handle) {
@@ -396,6 +399,22 @@ const routes = app
       .limit(1);
     if (!target) return c.json({ error: `@${targetHandle} not found` }, 404);
 
+    // The same membership rule a human mention follows: an agent can only be
+    // summoned into a room it is in.
+    const [targetMember] = await db
+      .select({ id: schema.channelMembers.id })
+      .from(schema.channelMembers)
+      .where(
+        and(
+          eq(schema.channelMembers.channelId, channel.id),
+          eq(schema.channelMembers.agentId, target.id),
+        ),
+      )
+      .limit(1);
+    if (!targetMember) {
+      return c.json({ error: `@${targetHandle} is not a member of #${channel.slug}` }, 404);
+    }
+
     const { createDispatch } = await import("../agents/dispatch.js");
     const result = await createDispatch({
       channel,
@@ -407,7 +426,7 @@ const routes = app
     return c.json(result, 201);
   })
 
-  /** Submit a rendered artifact — the successor to submit-result.sh. */
+  /** Submit a rendered artifact — the `submit_artifact` MCP tool. */
   .post("/artifacts", async (c) => {
     const agent = await callerAgent(c);
     if (agent instanceof Response) return agent;
@@ -477,7 +496,7 @@ const routes = app
     });
 
     // `channel` echoes back what the server resolved, not what the caller
-    // guessed. When the channel was inferred the script prints this, so a wrong
+    // guessed. When the channel was inferred the tool reports this, so a wrong
     // inference is visible in the terminal a human is watching rather than
     // discovered later in the wrong room.
     return c.json({ artifact, message, channel: { id: channel.id, slug: channel.slug } }, 201);
@@ -486,9 +505,9 @@ const routes = app
 /**
  * Which channel a script meant, when it did not say.
  *
- * An agent is not told where it is. The PTY receives the human's message body
- * and nothing else, so `submit-result.sh '#channel'` asked for a fact the agent
- * had never been given — with membership in more than one room the destination
+ * An agent used not to be told where it was. The PTY received the human's
+ * message body and nothing else, so a required '#channel' argument asked for a
+ * fact the agent had never been given — with membership in more than one room the destination
  * was a guess. Observed: asked for a report, the agent published it to an
  * external service instead, because that was the only delivery path it could
  * actually complete.
@@ -518,10 +537,10 @@ export function resolveTargetChannel(input: {
   return { source: "none" };
 }
 
-/** The message a script prints when it has no channel and no run to borrow one from. */
+/** The error a tool reports when it has no channel and no run to borrow one from. */
 export const NO_CHANNEL_MESSAGE =
   "No channel given and no run in flight — this agent was not answering a channel prompt. " +
-  "Pass '#channel'; run list-channels.sh to see yours.";
+  "Pass a channel; the list_channels tool shows yours.";
 
 /** The agent's newest unfinished run. One place, because three callers want it. */
 async function openRunFor(agentId: string) {

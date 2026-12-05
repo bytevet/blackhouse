@@ -34,7 +34,7 @@ RUN cd /opt/blackhouse/browser-service \
 
 # $BROWSER shim — tools that respect $BROWSER/xdg-open route into the
 # embedded browser tab via this script.
-COPY agent/skills/blackhouse/browser-shim.sh /opt/blackhouse/browser-shim.sh
+COPY agent/browser-shim.sh /opt/blackhouse/browser-shim.sh
 RUN chmod +x /opt/blackhouse/browser-shim.sh
 ENV BROWSER=/opt/blackhouse/browser-shim.sh
 
@@ -58,7 +58,7 @@ COPY agent/sidecar /opt/blackhouse/sidecar
 # broken.
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr/local/bin \
-    && command -v antigravity
+    && command -v agy
 SHELL ["/bin/sh", "-c"]
 
 # Create non-root workspace user
@@ -72,8 +72,8 @@ RUN groupadd --gid 1001 workspace \
 # even logs "using hardcoded .gemini" when it can't resolve GeminiDir.
 # The named volume is still called `antigravity-config` (identifier-only)
 # but it mounts at `~/.gemini` so config + auth persist across restarts.
-RUN mkdir -p /workspace /home/workspace/.gemini \
-    && chown -R workspace:workspace /workspace /home/workspace/.gemini
+RUN mkdir -p /workspace /home/workspace/.gemini /home/workspace/.blackhouse-auth \
+    && chown -R workspace:workspace /workspace /home/workspace
 WORKDIR /workspace
 
 # Copy entrypoint

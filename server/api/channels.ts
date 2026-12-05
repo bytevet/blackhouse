@@ -1,12 +1,21 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { and, desc, eq, inArray, isNotNull, lt, ne, or } from "drizzle-orm";
+import type { Context } from "hono";
 import { db } from "../db/index.js";
 import * as schema from "../db/schema.js";
 import { authMiddleware, type AuthEnv } from "../middleware/auth.js";
 import { parseMentions } from "../lib/mentions.js";
 import { streamBus } from "../lib/stream-bus.js";
 import { deliverRun } from "../agents/queue.js";
+import {
+  canAddMembers,
+  canManage,
+  channelAccess,
+  channelViewer,
+  isAdmin,
+  readableChannelsWhere,
+} from "../lib/channel-access.js";
 
 const slugSchema = z
   .string()
@@ -29,6 +38,15 @@ const postMessageSchema = z.object({
   requestId: z.string().max(200).optional(),
 });
 
+const updateChannelSchema = z.object({
+  slug: slugSchema.optional(),
+  name: z.string().min(1).max(120).optional(),
+  topic: z.string().max(500).optional().nullable(),
+});
+
+/** `App.tsx` redirects `/channels` here, so it can be neither renamed, archived nor deleted. */
+const PROTECTED_SLUG = "general";
+
 const DEFAULT_PAGE = 50;
 
 /** Ceiling on one artifact batch — both the `?ids=` list and the rows returned. */
@@ -44,49 +62,8 @@ async function channelBySlugOrId(key: string) {
   return row ?? null;
 }
 
-type ChannelRow = typeof schema.channels.$inferSelect;
-
-/**
- * Who may read a channel, and which agents are in it.
- *
- * One lookup, because three separate routes need the same two answers and
- * re-querying per route is how they drift apart.
- *
- * **Public channels short-circuit before any membership lookup.** That is not
- * an optimisation, it is the safety property: every channel that exists today
- * is public and has no human members at all — `server/db/seed.ts` creates
- * `#general` and adds nobody — so a gate that consulted membership first would
- * lock every user out of every room on the first deploy, including whoever
- * deployed it.
- *
- * Membership still matters in a public channel: it decides which agents can be
- * mentioned, and it is what `read.sh` filters an agent's own channel list by
- * (`server/api/agent-runtime.ts`).
- */
-export async function channelAccess(
-  channel: ChannelRow,
-  user: { id: string; role?: string | null },
-): Promise<{ canRead: boolean; agentIds: Set<string>; isMember: boolean }> {
-  const rows = await db
-    .select({
-      agentId: schema.channelMembers.agentId,
-      userId: schema.channelMembers.userId,
-    })
-    .from(schema.channelMembers)
-    .where(eq(schema.channelMembers.channelId, channel.id));
-
-  const agentIds = new Set<string>();
-  let isMember = false;
-  for (const row of rows) {
-    if (row.agentId) agentIds.add(row.agentId);
-    else if (row.userId === user.id) isMember = true;
-  }
-
-  // Admins keep the override they have everywhere else in this codebase; a
-  // private room they cannot see is a room they cannot administer.
-  const canRead = !channel.isPrivate || isMember || user.role === "admin";
-  return { canRead, agentIds, isMember };
-}
+// Re-exported so existing importers (and tests) keep one name for the rule.
+export { channelAccess };
 
 /**
  * Say the roster changed, so an open dialog and the header agree.
@@ -98,6 +75,60 @@ function announceMembers(channelId: string) {
   streamBus.emit(`channel:${channelId}`, { type: "channel.members", channelId });
 }
 
+/** Tell every tab the channel's name, topic or state changed. */
+function announceChannel(channelId: string) {
+  streamBus.emitAll(["workspace", `channel:${channelId}`], { type: "channel.updated", channelId });
+}
+
+/**
+ * Load a channel the caller may manage, or the response that says why not.
+ * Unreadable is 404 (a private room does not confirm it exists); readable but
+ * not manageable is 403.
+ */
+async function loadManageable(c: Context<AuthEnv>) {
+  const channel = await channelBySlugOrId(c.req.param("key")!);
+  if (!channel) return c.json({ error: "Channel not found" }, 404);
+  const user = c.get("session").user;
+  const access = await channelAccess(channel, user);
+  if (!access.canRead) return c.json({ error: "Channel not found" }, 404);
+  if (!canManage(access, user)) {
+    return c.json({ error: "Only the channel owner or an admin can do that" }, 403);
+  }
+  return { channel, access, user };
+}
+
+async function setArchived(c: Context<AuthEnv>, archived: boolean) {
+  const loaded = await loadManageable(c);
+  if (loaded instanceof Response) return loaded;
+  const { channel, user } = loaded;
+  if (channel.slug === PROTECTED_SLUG) {
+    return c.json({ error: `#${PROTECTED_SLUG} cannot be archived` }, 409);
+  }
+  const [updated] = await db
+    .update(schema.channels)
+    .set({ isArchived: archived, updatedAt: new Date() })
+    .where(eq(schema.channels.id, channel.id))
+    .returning();
+  const [note] = await db
+    .insert(schema.messages)
+    .values({
+      channelId: channel.id,
+      authorKind: "system",
+      kind: "system",
+      body: archived
+        ? `${user.name} archived this channel.`
+        : `${user.name} unarchived this channel.`,
+    })
+    .returning();
+  streamBus.emit(`channel:${channel.id}`, {
+    type: "message.created",
+    channelId: channel.id,
+    messageId: note.id,
+  });
+  announceChannel(channel.id);
+  return c.json(updated);
+}
+
 /** 404 rather than 403 — a private channel should not confirm it exists. */
 function notFound(c: { json: (b: unknown, s: 404) => Response }) {
   return c.json({ error: "Channel not found" }, 404);
@@ -106,31 +137,14 @@ function notFound(c: { json: (b: unknown, s: 404) => Response }) {
 const app = new Hono<AuthEnv>()
 
   .get("/", authMiddleware, async (c) => {
+    const user = c.get("session").user;
+    const archived = c.req.query("archived") === "1";
     const rows = await db
       .select()
       .from(schema.channels)
-      .where(eq(schema.channels.isArchived, false))
+      .where(and(eq(schema.channels.isArchived, archived), readableChannelsWhere(user)))
       .orderBy(schema.channels.slug);
-
-    const user = c.get("session").user;
-    if (user.role === "admin") return c.json(rows);
-
-    // Only private rooms cost a lookup. The common case — a workspace of
-    // public channels — is one query, as before.
-    const privateIds = rows.filter((r) => r.isPrivate).map((r) => r.id);
-    if (privateIds.length === 0) return c.json(rows);
-
-    const mine = await db
-      .select({ channelId: schema.channelMembers.channelId })
-      .from(schema.channelMembers)
-      .where(
-        and(
-          inArray(schema.channelMembers.channelId, privateIds),
-          eq(schema.channelMembers.userId, user.id),
-        ),
-      );
-    const joined = new Set(mine.map((m) => m.channelId));
-    return c.json(rows.filter((r) => !r.isPrivate || joined.has(r.id)));
+    return c.json(rows);
   })
 
   .post("/", authMiddleware, async (c) => {
@@ -197,7 +211,91 @@ const app = new Hono<AuthEnv>()
       .from(schema.channelMembers)
       .where(eq(schema.channelMembers.channelId, channel.id));
 
-    return c.json({ ...channel, members });
+    return c.json({
+      ...channel,
+      members,
+      viewer: channelViewer(channel, access, c.get("session").user),
+    });
+  })
+
+  /** Rename, re-slug or re-topic a channel. Owner or admin. */
+  .patch("/:key", authMiddleware, async (c) => {
+    const loaded = await loadManageable(c);
+    if (loaded instanceof Response) return loaded;
+    const { channel } = loaded;
+
+    const parsed = updateChannelSchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? "Invalid input" }, 400);
+    }
+    const input = parsed.data;
+    if (input.slug && input.slug !== channel.slug) {
+      if (channel.slug === PROTECTED_SLUG) {
+        return c.json({ error: `#${PROTECTED_SLUG} cannot be renamed` }, 409);
+      }
+      const [taken] = await db
+        .select({ id: schema.channels.id })
+        .from(schema.channels)
+        .where(eq(schema.channels.slug, input.slug))
+        .limit(1);
+      if (taken) return c.json({ error: `#${input.slug} already exists` }, 409);
+    }
+
+    const [updated] = await db
+      .update(schema.channels)
+      .set({
+        ...(input.slug !== undefined && { slug: input.slug }),
+        ...(input.name !== undefined && { name: input.name }),
+        ...(input.topic !== undefined && { topic: input.topic }),
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.channels.id, channel.id))
+      .returning();
+
+    announceChannel(updated.id);
+    return c.json(updated);
+  })
+
+  .post("/:key/archive", authMiddleware, async (c) => setArchived(c, true))
+  .post("/:key/unarchive", authMiddleware, async (c) => setArchived(c, false))
+
+  /** Delete a channel and its transcript. Owner or admin; `#general` is permanent. */
+  .delete("/:key", authMiddleware, async (c) => {
+    const loaded = await loadManageable(c);
+    if (loaded instanceof Response) return loaded;
+    const { channel } = loaded;
+    if (channel.slug === PROTECTED_SLUG) {
+      return c.json({ error: `#${PROTECTED_SLUG} cannot be deleted` }, 409);
+    }
+    await db.delete(schema.channels).where(eq(schema.channels.id, channel.id));
+    streamBus.emit("workspace", { type: "channel.deleted", channelId: channel.id });
+    return c.json({ ok: true });
+  })
+
+  /** Promote or demote a human member. Owner or admin. */
+  .patch("/:key/members/:memberId", authMiddleware, async (c) => {
+    const loaded = await loadManageable(c);
+    if (loaded instanceof Response) return loaded;
+    const { channel } = loaded;
+    const parsed = z
+      .object({ role: z.enum(["owner", "member"]) })
+      .safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) return c.json({ error: "Invalid input" }, 400);
+
+    const [updated] = await db
+      .update(schema.channelMembers)
+      .set({ role: parsed.data.role })
+      .where(
+        and(
+          eq(schema.channelMembers.id, c.req.param("memberId")!),
+          eq(schema.channelMembers.channelId, channel.id),
+          isNotNull(schema.channelMembers.userId),
+        ),
+      )
+      .returning();
+    if (!updated) return c.json({ error: "Not a member of this channel" }, 404);
+    announceMembers(channel.id);
+    return c.json(updated);
   })
 
   /**
@@ -211,11 +309,20 @@ const app = new Hono<AuthEnv>()
   .put("/:key/auto-approve", authMiddleware, async (c) => {
     const channel = await channelBySlugOrId(c.req.param("key")!);
     if (!channel) return c.json({ error: "Channel not found" }, 404);
+    const access = await channelAccess(channel, c.get("session").user);
+    if (!access.canRead) return notFound(c);
 
     const parsed = z
       .object({ enabled: z.boolean() })
       .safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json({ error: "Invalid input" }, 400);
+
+    // Removing the human gate is the dangerous direction, so it takes the
+    // channel's owner or an admin. Putting the gate back is open to anyone who
+    // can see the room.
+    if (parsed.data.enabled && !canManage(access, c.get("session").user)) {
+      return c.json({ error: "Only the channel owner or an admin can enable auto-approve" }, 403);
+    }
 
     const [updated] = await db
       .update(schema.channels)
@@ -248,6 +355,13 @@ const app = new Hono<AuthEnv>()
   .post("/:key/members", authMiddleware, async (c) => {
     const channel = await channelBySlugOrId(c.req.param("key")!);
     if (!channel) return c.json({ error: "Channel not found" }, 404);
+    const user = c.get("session").user;
+    const access = await channelAccess(channel, user);
+    if (!access.canRead) return notFound(c);
+    if (!canAddMembers(channel, access, user)) {
+      return c.json({ error: "Only members can add people to a private channel" }, 403);
+    }
+    if (channel.isArchived) return c.json({ error: "This channel is archived" }, 409);
 
     const parsed = z
       .object({ agentId: z.string().uuid().optional(), userId: z.string().optional() })
@@ -380,6 +494,26 @@ const app = new Hono<AuthEnv>()
     if (!access.canRead) return notFound(c);
 
     const memberId = c.req.param("memberId")!;
+    const user = c.get("session").user;
+
+    // Leaving is always allowed; removing someone (or some agent) else takes
+    // the channel's owner or an admin.
+    if (!canManage(access, user)) {
+      const [own] = await db
+        .select({ id: schema.channelMembers.id })
+        .from(schema.channelMembers)
+        .where(
+          and(
+            eq(schema.channelMembers.id, memberId),
+            eq(schema.channelMembers.channelId, channel.id),
+            eq(schema.channelMembers.userId, user.id),
+          ),
+        )
+        .limit(1);
+      if (!own) {
+        return c.json({ error: "Only the channel owner or an admin can remove others" }, 403);
+      }
+    }
 
     /**
      * A private channel must keep at least one person who can open it.
@@ -578,6 +712,7 @@ const app = new Hono<AuthEnv>()
 
     const access = await channelAccess(channel, user);
     if (!access.canRead) return notFound(c);
+    if (channel.isArchived) return c.json({ error: "This channel is archived" }, 409);
 
     const parsedMentions = parseMentions(body);
     const handles = parsedMentions.map((m) => m.handle);
@@ -676,9 +811,11 @@ async function routeMention(input: {
   const notDeliverable =
     agent.status !== "running" || !agent.containerId
       ? "Agent is not running"
-      : agent.pausedAt
-        ? "Agent is paused — daily budget cap reached"
-        : null;
+      : agent.loginMode
+        ? "Agent is signing in — delivers after a normal start"
+        : agent.pausedAt
+          ? "Agent is paused — daily budget cap reached"
+          : null;
 
   const shouldQueue =
     notDeliverable !== null || (mode === "queue" && agent.activity === "busy") ? true : false;

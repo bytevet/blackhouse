@@ -7,8 +7,8 @@ import { resolveTargetChannel } from "../../server/api/agent-runtime.js";
  * Where an agent's own posts and artifacts land.
  *
  * An agent is never told which channel it is answering in — the PTY carried the
- * human's message body and nothing else — while `post.sh` and
- * `submit-result.sh` both required a `#channel`. The path was therefore
+ * human's message body and nothing else — while the posting tools both
+ * required a `#channel`. The path was therefore
  * unusable without guessing, and the observed result was an agent publishing a
  * report to an external service instead.
  *

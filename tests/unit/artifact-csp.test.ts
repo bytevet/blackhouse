@@ -18,7 +18,7 @@ import { ARTIFACT_CSP, artifactBodyHeaders } from "../../server/lib/artifact-csp
  *
  * Neither regression has a behavioural test that could catch it, which is why
  * these are assertions on the text itself. Same reasoning as
- * `tests/unit/agent-skills.test.ts`: the failure is silent in exactly the place
+ * `tests/unit/system-prompt.test.ts`: the failure is silent in exactly the place
  * nobody looks.
  */
 
@@ -42,7 +42,7 @@ describe("the artifact CSP", () => {
     // `script-src 'unsafe-inline' https:` and `img-src https:` used to be in
     // here, which let an artifact reach — and exfiltrate to — any host on the
     // internet from inside a workspace whose agents sit behind an egress
-    // allowlist. `SKILL.md` already promises agents that external resources
+    // allowlist. The `submit_artifact` tool already promises agents that external resources
     // may not load; this is the code keeping that promise.
     expect(ARTIFACT_CSP).not.toContain("https:");
     expect(ARTIFACT_CSP).not.toContain("http:");

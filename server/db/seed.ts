@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { db } from "./index.js";
 import * as schema from "./schema.js";
+import { AGENT_PRESETS } from "../agents/cli-presets.js";
 
 export async function runSeed() {
   const { hashPassword } = await import("better-auth/crypto");
@@ -63,19 +64,14 @@ export async function runSeed() {
     }
   }
 
-  // Seed default non-admin user for e2e + dev convenience. Known
-  // credential (`user` / `test1234`) so qa's cross-user 403 test has a
-  // deterministic non-admin identity to sign in as. Created only when
-  // missing — re-running the seed never overwrites an existing user's
-  // password, so an operator who renames/recustomizes this account
-  // keeps their changes. Blast radius is low: role=user means no admin
-  // surface; the account has no sessions or templates until they're
-  // explicitly created.
-  const existingTestUser = await db
-    .select()
-    .from(schema.user)
-    .where(eq(schema.user.username, "user"))
-    .limit(1);
+  // A non-admin with a known credential (`user` / `test1234`) for e2e and dev.
+  // Only with BLACKHOUSE_SEED_TEST_USER=1: on a real deployment a known
+  // password is a way in, and invite-only means nobody should exist that an
+  // admin did not let in. Created only when missing, never overwritten.
+  const seedTestUser = process.env.BLACKHOUSE_SEED_TEST_USER === "1";
+  const existingTestUser = !seedTestUser
+    ? [{}]
+    : await db.select().from(schema.user).where(eq(schema.user.username, "user")).limit(1);
 
   if (existingTestUser.length === 0) {
     const userId = crypto.randomUUID();
@@ -114,44 +110,30 @@ export async function runSeed() {
   // `~/.claude/projects` for the channel transcript — one shared volume would
   // let every agent read every other agent's conversation.
   //
-  // `*-auth` volumes ARE shared: they hold provider credentials, which is the
-  // one thing agents legitimately have in common.
+  // `*-auth` volumes ARE shared: they hold a provider login, which is the one
+  // thing agents legitimately have in common. They are mounted by the spec
+  // builder in login credential mode (`credentialPlan` in lifecycle.ts), not
+  // listed on the blueprint.
   const existingBlueprints = await db.select().from(schema.agentBlueprints).limit(1);
 
   if (existingBlueprints.length === 0) {
-    await db.insert(schema.agentBlueprints).values([
-      {
-        cli: "claude-code",
-        name: "Claude Code",
-        description: "Anthropic's CLI. Rich structured transcripts via session JSONL.",
-        // The flag is spelled out here, not just applied by the entrypoint, so
-        // that an operator editing this blueprint in the UI can SEE that a
-        // system prompt is being passed and can change or remove it. The
-        // entrypoint's identical fallback is guarded by a `contains` check on
-        // this exact variable name, so the two cannot double-apply.
-        agentCommand:
-          'claude --dangerously-skip-permissions --append-system-prompt "$(cat "$BLACKHOUSE_SYSTEM_PROMPT_FILE")"',
-        stateMountPath: "/home/workspace",
-        volumeMounts: [{ name: "claude-auth", mountPath: "/home/workspace/.config/claude-auth" }],
-      },
-      {
-        cli: "antigravity",
-        name: "Antigravity",
-        description: "Transcript is PTY-scraped server-side; no in-container adapter.",
-        agentCommand: "agy --dangerously-skip-permissions",
-        stateMountPath: "/home/workspace",
-        // `agy` writes config to `~/.gemini` (it inherits Gemini's layout).
-        volumeMounts: [{ name: "antigravity-auth", mountPath: "/home/workspace/.gemini-auth" }],
-      },
-      {
-        cli: "codex",
-        name: "Codex",
-        description: "Transcript is PTY-scraped server-side; no in-container adapter.",
-        agentCommand: "codex --sandbox workspace-write --ask-for-approval on-request",
-        stateMountPath: "/home/workspace",
-        volumeMounts: [{ name: "codex-auth", mountPath: "/home/workspace/.codex-auth" }],
-      },
-    ]);
+    // Every value comes from `server/agents/cli-presets.ts`, the one place
+    // that describes each CLI. Existing installs are brought up to date by
+    // migration 0005, which rewrites only rows still equal to the old seed.
+    await db.insert(schema.agentBlueprints).values(
+      (["claude-code", "antigravity", "codex"] as const).map((id) => {
+        const preset = AGENT_PRESETS[id];
+        return {
+          cli: preset.id,
+          name: preset.displayName,
+          description: preset.description,
+          agentCommand: preset.agentCommand,
+          stateMountPath: preset.stateMountPath,
+          volumeMounts: preset.volumeMounts,
+          egressAllowlist: preset.egressHosts,
+        };
+      }),
+    );
     console.log("[blackhouse] Default agent blueprints created.");
   }
 

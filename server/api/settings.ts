@@ -11,6 +11,8 @@ import { eq, desc, inArray, count } from "drizzle-orm";
 import { getDockerClient, resetDockerClient } from "../lib/docker.js";
 import { auth } from "../lib/auth.js";
 import type { AuthEnv } from "../middleware/auth.js";
+import { mergeEnvVars, redactBlueprint } from "../lib/blueprint-secrets.js";
+import { roleSchema } from "../lib/roles.js";
 import { authMiddleware, adminMiddleware } from "../middleware/auth.js";
 import { paginationQuery, paginate } from "../lib/pagination.js";
 import { volumeMountSchema } from "../lib/validation.js";
@@ -134,14 +136,14 @@ const app = new Hono<AuthEnv>()
   )
 
   // ---------------------------------------------------------------------------
-  // Agent Configs — list requires auth, mutations require admin
+  // Agent Configs — admin only. Env var values are never returned.
   // ---------------------------------------------------------------------------
-  .get("/blueprints", authMiddleware, async (c) => {
+  .get("/blueprints", adminMiddleware, async (c) => {
     const rows = await db
       .select()
       .from(schema.agentBlueprints)
       .orderBy(desc(schema.agentBlueprints.createdAt));
-    return c.json(rows);
+    return c.json(rows.map(redactBlueprint));
   })
 
   .post(
@@ -153,7 +155,9 @@ const app = new Hono<AuthEnv>()
         cli: z.enum(["claude-code", "codex", "antigravity", "custom"]),
         name: z.string(),
         agentCommand: z.string().optional(),
-        envVars: z.array(z.object({ key: z.string(), value: z.string() })).optional(),
+        envVars: z
+          .array(z.object({ key: z.string().min(1), value: z.string().nullable().optional() }))
+          .optional(),
         volumeMounts: volumeMountSchema.optional(),
         dockerfileContent: z.string().nullable().optional(),
         // Egress was settable only in the database, and the service flags did
@@ -180,7 +184,7 @@ const app = new Hono<AuthEnv>()
         // had nothing to exec. An explicit `null` in the payload still clears
         // the field — `!== undefined` distinguishes the two, where `??` cannot.
         ...(data.agentCommand !== undefined && { agentCommand: data.agentCommand }),
-        ...(data.envVars !== undefined && { envVars: data.envVars }),
+        ...(data.envVars !== undefined && { envVars: mergeEnvVars([], data.envVars) }),
         ...(data.volumeMounts !== undefined && { volumeMounts: data.volumeMounts }),
         ...(data.dockerfileContent !== undefined && {
           dockerfileContent: data.dockerfileContent,
@@ -201,7 +205,7 @@ const app = new Hono<AuthEnv>()
         .values(values as Required<typeof values>)
         .returning();
 
-      return c.json(inserted[0], 201);
+      return c.json(redactBlueprint(inserted[0]), 201);
     },
   )
 
@@ -214,7 +218,9 @@ const app = new Hono<AuthEnv>()
         cli: z.enum(["claude-code", "codex", "antigravity", "custom"]),
         name: z.string(),
         agentCommand: z.string().optional(),
-        envVars: z.array(z.object({ key: z.string(), value: z.string() })).optional(),
+        envVars: z
+          .array(z.object({ key: z.string().min(1), value: z.string().nullable().optional() }))
+          .optional(),
         volumeMounts: volumeMountSchema.optional(),
         dockerfileContent: z.string().nullable().optional(),
         // Egress was settable only in the database, and the service flags did
@@ -242,7 +248,6 @@ const app = new Hono<AuthEnv>()
         // had nothing to exec. An explicit `null` in the payload still clears
         // the field — `!== undefined` distinguishes the two, where `??` cannot.
         ...(data.agentCommand !== undefined && { agentCommand: data.agentCommand }),
-        ...(data.envVars !== undefined && { envVars: data.envVars }),
         ...(data.volumeMounts !== undefined && { volumeMounts: data.volumeMounts }),
         ...(data.dockerfileContent !== undefined && {
           dockerfileContent: data.dockerfileContent,
@@ -265,6 +270,11 @@ const app = new Hono<AuthEnv>()
         .where(eq(schema.agentBlueprints.id, id))
         .limit(1);
 
+      // A key sent without a value keeps the stored secret; see blueprint-secrets.ts.
+      if (data.envVars !== undefined) {
+        values.envVars = mergeEnvVars(existing[0]?.envVars, data.envVars);
+      }
+
       if (
         existing.length > 0 &&
         existing[0].dockerfileContent !== (data.dockerfileContent ?? null)
@@ -279,7 +289,7 @@ const app = new Hono<AuthEnv>()
         .returning();
 
       if (updated.length === 0) return c.json({ error: "Agent config not found" }, 404);
-      return c.json(updated[0]);
+      return c.json(redactBlueprint(updated[0]));
     },
   )
 
@@ -437,7 +447,7 @@ const app = new Hono<AuthEnv>()
   // ---------------------------------------------------------------------------
   // Get Agent Build Status
   // ---------------------------------------------------------------------------
-  .get("/blueprints/:id/build-status", authMiddleware, async (c) => {
+  .get("/blueprints/:id/build-status", adminMiddleware, async (c) => {
     const id = c.req.param("id");
 
     const rows = await db
@@ -826,28 +836,25 @@ const app = new Hono<AuthEnv>()
         email: z.string(),
         username: z.string().optional(),
         password: z.string(),
-        role: z.string().optional(),
+        role: roleSchema.optional(),
       }),
     ),
     async (c) => {
       const data = c.req.valid("json");
 
-      const result = await auth.api.signUpEmail({
+      // `createUser` rather than `signUpEmail`: public sign-up is disabled, and
+      // an admin creating an account is not a sign-up. Called without request
+      // headers it is a trusted server call, which the invite-only gate in
+      // `lib/auth.ts` lets through.
+      const result = await auth.api.createUser({
         body: {
           name: data.name,
           email: data.email,
           password: data.password,
+          role: data.role ?? "user",
+          data: data.username ? { username: data.username.toLowerCase() } : undefined,
         },
       });
-
-      // Set username and role after sign-up
-      const updates: Record<string, unknown> = { updatedAt: new Date() };
-      if (data.username) updates.username = data.username;
-      if (data.role && data.role !== "user") updates.role = data.role;
-
-      if (Object.keys(updates).length > 1) {
-        await db.update(schema.user).set(updates).where(eq(schema.user.email, data.email));
-      }
 
       return c.json(result, 201);
     },
@@ -862,7 +869,7 @@ const app = new Hono<AuthEnv>()
         name: z.string().optional(),
         email: z.string().optional(),
         username: z.string().optional(),
-        role: z.string().optional(),
+        role: roleSchema.optional(),
       }),
     ),
     async (c) => {
@@ -908,7 +915,7 @@ const app = new Hono<AuthEnv>()
   .put(
     "/users/:id/role",
     adminMiddleware,
-    zValidator("json", z.object({ role: z.string() })),
+    zValidator("json", z.object({ role: roleSchema })),
     async (c) => {
       const session = c.get("session");
       const targetId = c.req.param("id");

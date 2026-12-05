@@ -4,6 +4,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../db/index.js";
 import * as schema from "../db/schema.js";
 import { authMiddleware, type AuthEnv } from "../middleware/auth.js";
+import { readableChannelIds } from "../lib/channel-access.js";
 import { streamBus, parseTopics, type StreamEvent, type StreamTopic } from "../lib/stream-bus.js";
 
 /** Keeps proxies from reaping an idle connection. */
@@ -32,30 +33,9 @@ async function authorizeTopics(
     .map((t) => t.slice("channel:".length));
   if (channelIds.length === 0 || user.role === "admin") return requested;
 
-  const rows = await db
-    .select({ id: schema.channels.id, isPrivate: schema.channels.isPrivate })
-    .from(schema.channels)
-    .where(inArray(schema.channels.id, channelIds));
-
-  // Public rooms need no membership, which is also what keeps this cheap in
-  // the ordinary case: a workspace with no private channels does one query and
-  // allows everything.
-  const private_ = rows.filter((r) => r.isPrivate).map((r) => r.id);
-  const allowed = new Set(rows.filter((r) => !r.isPrivate).map((r) => r.id));
-
-  if (private_.length > 0) {
-    const mine = await db
-      .select({ channelId: schema.channelMembers.channelId })
-      .from(schema.channelMembers)
-      .where(
-        and(
-          inArray(schema.channelMembers.channelId, private_),
-          eq(schema.channelMembers.userId, user.id),
-        ),
-      );
-    for (const m of mine) allowed.add(m.channelId);
-  }
-
+  // Same predicate as the channel list, so a room you cannot list is a room
+  // whose frames you cannot hear.
+  const allowed = await readableChannelIds(channelIds, user);
   return requested.filter(
     (t) => !t.startsWith("channel:") || allowed.has(t.slice("channel:".length)),
   );

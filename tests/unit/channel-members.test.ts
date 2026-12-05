@@ -463,7 +463,7 @@ describe("a private channel keeps at least one person", () => {
     // An empty public channel is merely empty — anyone can still read it — so
     // the guard must not fire there, or leaving a room becomes impossible.
     const del = source().slice(source().indexOf('.delete("/:key/members/:memberId"'));
-    expect(del.slice(0, 2000)).toMatch(/if \(channel\.isPrivate\)/);
+    expect(del.slice(0, 4000)).toMatch(/if \(channel\.isPrivate\)/);
   });
 
   it("warns in the dialog before the click, not after", () => {

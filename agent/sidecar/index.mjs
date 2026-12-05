@@ -36,9 +36,11 @@ import process from "node:process";
 import { createTailer } from "./lib/tail.mjs";
 import { createPoster } from "./lib/poster.mjs";
 import { createActivityTracker, postState } from "./lib/state.mjs";
+import { credentialLinkFor, syncCredentialLink } from "./setup.mjs";
 
 const ADAPTERS = {
   "claude-code": () => import("./adapters/claude-code.mjs"),
+  codex: () => import("./adapters/codex.mjs"),
   // `tests/fixtures/mock-agent-tui.sh` writes Claude-Code-shaped records on
   // purpose, so the credential-free image exercises the real adapter rather
   // than a test-only path that could drift away from it. `BLACKHOUSE_ADAPTER`
@@ -47,11 +49,47 @@ const ADAPTERS = {
 };
 
 /**
- * CLIs with no structured log get the server-side PTY scraper instead
- * (`server/agents/pty-scrape.ts`). There is deliberately nothing to install
- * for them: emitting no events is a valid, supported configuration, and the
- * server notices the silence and falls back on its own.
+ * CLIs with no structured log (Antigravity, custom) emit no events. That is a
+ * supported configuration: the server's activity watcher
+ * (`server/agents/activity.ts`) decides busy/idle from PTY quiescence and
+ * closes their runs on idle. They lose tool rows and token accounting only.
  */
+
+/** How often login-mode credential links are re-converged. */
+const CREDENTIAL_SYNC_MS = 30_000;
+
+/**
+ * Login mode keeps a CLI's credential file as a symlink into the shared auth
+ * volume. A CLI that refreshes its token by write-and-rename replaces the link
+ * with a regular file; this copies that file back so the refreshed token
+ * reaches every agent of the kind, not just this one. Never throws.
+ */
+export function createCredentialSync(
+  env,
+  { now = () => Date.now(), sync = syncCredentialLink } = {},
+) {
+  const home = env.HOME || "/home/workspace";
+  const authDir = env.BLACKHOUSE_AUTH_DIR || path.join(home, ".blackhouse-auth");
+  const pair =
+    env.BLACKHOUSE_CREDENTIAL_MODE === "login"
+      ? credentialLinkFor(env.BLACKHOUSE_ADAPTER || "", home, authDir)
+      : null;
+  let lastAt = 0;
+  return async function maybeSync() {
+    if (!pair) return null;
+    const t = now();
+    if (t - lastAt < CREDENTIAL_SYNC_MS) return null;
+    lastAt = t;
+    try {
+      await fs.access(authDir);
+      const result = await sync(pair);
+      if (result === "copied-back") log("credential file was replaced by the CLI; copied back");
+      return result;
+    } catch {
+      return null;
+    }
+  };
+}
 function log(...args) {
   const stamp = new Date().toISOString();
   console.error(`[blackhouse-sidecar ${stamp}]`, ...args);
@@ -106,13 +144,20 @@ export async function main(env = process.env) {
     return 0;
   }
 
+  const credentialSync = createCredentialSync(cfg.env);
+
   const loader = ADAPTERS[cfg.adapterName];
   if (!loader) {
     log(
-      `no in-container adapter for "${cfg.adapterName}" — inheriting the ` +
-        `server-side PTY scraper. This is expected for codex/antigravity/custom.`,
+      `no in-container adapter for "${cfg.adapterName}" — busy/idle comes from the ` +
+        `server's PTY quiescence. This is expected for antigravity/custom.`,
     );
-    return 0;
+    // Nothing to tail, but a login-mode credential link still needs tending.
+    if (cfg.env.BLACKHOUSE_CREDENTIAL_MODE !== "login") return 0;
+    for (;;) {
+      await credentialSync();
+      await sleep(CREDENTIAL_SYNC_MS);
+    }
   }
 
   let adapter;
@@ -177,6 +222,7 @@ export async function main(env = process.env) {
   return 0;
 
   async function tick() {
+    await credentialSync();
     try {
       const lines = await tailer.poll();
       const produced = [];

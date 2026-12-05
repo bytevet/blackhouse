@@ -26,7 +26,9 @@
  *      preview.
  */
 
-import { createHash } from "node:crypto";
+import { fallbackSourceRef, refFor } from "../lib/source-ref.mjs";
+
+export { fallbackSourceRef };
 
 /** Mirrors TOOL_INPUT_PREVIEW_LIMIT in server/agents/events.ts. */
 export const PREVIEW_LIMIT = 2048;
@@ -85,26 +87,6 @@ function safeJson(value) {
 
 function byteLength(text) {
   return Buffer.byteLength(typeof text === "string" ? text : safeJson(text), "utf8");
-}
-
-/**
- * Deterministic fallback identity for a line with no `uuid`.
- *
- * Deterministic matters: the server dedups on `(agentId, sourceRef)`, so a
- * container restart that rewinds to an earlier offset must produce the same
- * ref for the same bytes, or the transcript grows duplicates every reboot.
- */
-export function fallbackSourceRef(path, offset) {
-  return createHash("sha1").update(`${path}:${offset}`).digest("hex");
-}
-
-/**
- * One line can produce several events (an assistant turn with two tool calls
- * plus usage is four). They share the entry's identity and are distinguished
- * by their index, which keeps every ref stable under replay.
- */
-function refFor(base, index) {
-  return `${base}:${index}`.slice(0, 200);
 }
 
 function isoOrUndefined(value) {

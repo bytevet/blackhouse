@@ -7,7 +7,7 @@ import { PROFILES } from "../../server/agents/adapters/profiles.js";
  * The agent is told which channel it is answering in.
  *
  * Before this, the PTY received the human's message body and nothing else. Both
- * `post.sh` and `submit-result.sh` require a `#channel`, so they were asking
+ * posting tools then required a `#channel`, so they were asking
  * the agent for a fact it had never been given — and the observed result was an
  * agent publishing a report to an external service, because that was the only
  * delivery path it could complete on its own.

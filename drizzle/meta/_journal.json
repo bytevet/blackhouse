@@ -29,6 +29,20 @@
       "when": 1786704804952,
       "tag": "0003_blueprint_service_flags",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1786704804953,
+      "tag": "0004_invites_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1786704804954,
+      "tag": "0005_cli_parity",
+      "breakpoints": true
     }
   ]
 }

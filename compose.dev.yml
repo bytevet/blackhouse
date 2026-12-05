@@ -10,6 +10,8 @@ services:
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env or environment}
       - BETTER_AUTH_URL=${BETTER_AUTH_URL:-http://localhost:3000}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      # Dev only: the known non-admin `user` / `test1234` the e2e suite signs in as.
+      - BLACKHOUSE_SEED_TEST_USER=1
       - BLACKHOUSE_CONTAINER_URL=${BLACKHOUSE_CONTAINER_URL:-http://host.docker.internal:3000}
       - GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID:-}
       - GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET:-}

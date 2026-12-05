@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { agents } from "../db/schema.js";
 import { getDockerClient } from "../lib/docker.js";
-import { validateAgentForContainer } from "../lib/agent-ws-auth.js";
+import { resolveRunningContainer } from "../lib/agent-ws-auth.js";
 import { configurePtyHub, type PtyDocker, type PtyHub } from "./pty-hub.js";
 
 /**
@@ -23,7 +23,7 @@ import { configurePtyHub, type PtyDocker, type PtyHub } from "./pty-hub.js";
  */
 export function ensurePtyHubConfigured(): PtyHub {
   return configurePtyHub({
-    resolveContainer: (agentId) => validateAgentForContainer(agentId),
+    resolveContainer: (agentId) => resolveRunningContainer(agentId),
     getDocker: async () => (await getDockerClient()) as unknown as PtyDocker,
     onDetached: async (agentId) => {
       // The attach stream ended, so the container's main process exited.

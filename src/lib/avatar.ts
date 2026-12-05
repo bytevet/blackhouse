@@ -1,4 +1,4 @@
-import type { PresetId } from "./agent-presets";
+import type { PresetId } from "@server/agents/cli-presets";
 
 /**
  * DiceBear v9 SVG URL for a session's avatar. The style varies per agent

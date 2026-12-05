@@ -181,11 +181,8 @@ export function BrowserViewer({ agentId, status, navigateTo, onNavigated }: Brow
     let decoder: VideoDecoder | null = null;
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const tokenMatch = document.cookie.match(/better-auth\.session_token=([^;]+)/);
-    const tokenParam = tokenMatch ? `?token=${encodeURIComponent(tokenMatch[1])}` : "";
-    const ws = new WebSocket(
-      `${protocol}//${window.location.host}/api/browser-ws/${agentId}${tokenParam}`,
-    );
+    // The session cookie rides on the upgrade request; the server authenticates it there.
+    const ws = new WebSocket(`${protocol}//${window.location.host}/api/browser-ws/${agentId}`);
     ws.binaryType = "arraybuffer";
 
     const rpc = createWsRpc(ws);

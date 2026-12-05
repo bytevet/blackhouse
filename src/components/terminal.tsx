@@ -85,11 +85,8 @@ export function TerminalPanel({ agentId, status, onLinkClick }: TerminalPanelPro
     if (status !== "running") return;
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const tokenMatch = document.cookie.match(/better-auth\.session_token=([^;]+)/);
-    const tokenParam = tokenMatch ? `?token=${encodeURIComponent(tokenMatch[1])}` : "";
-    const ws = new WebSocket(
-      `${protocol}//${window.location.host}/api/terminal/${agentId}${tokenParam}`,
-    );
+    // The session cookie rides on the upgrade request; the server authenticates it there.
+    const ws = new WebSocket(`${protocol}//${window.location.host}/api/terminal/${agentId}`);
     wsRef.current = ws;
 
     ws.binaryType = "arraybuffer";

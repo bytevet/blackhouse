@@ -34,7 +34,7 @@ RUN cd /opt/blackhouse/browser-service \
 
 # $BROWSER shim — tools that respect $BROWSER/xdg-open route into the
 # embedded browser tab via this script.
-COPY agent/skills/blackhouse/browser-shim.sh /opt/blackhouse/browser-shim.sh
+COPY agent/browser-shim.sh /opt/blackhouse/browser-shim.sh
 RUN chmod +x /opt/blackhouse/browser-shim.sh
 ENV BROWSER=/opt/blackhouse/browser-shim.sh
 
@@ -72,8 +72,10 @@ RUN npm install -g @anthropic-ai/claude-code \
 
 # Pre-create volume mount directories as workspace user so Docker
 # preserves ownership when mounting named volumes (avoids root:root)
-RUN mkdir -p /workspace /home/workspace/.claude /home/workspace/.config/claude-auth \
-    && chown -R workspace:workspace /workspace /home/workspace/.claude /home/workspace/.config
+# `.blackhouse-auth` is where the shared login volume mounts in login credential
+# mode (see server/agents/cli-presets.ts); pre-created so it is not root-owned.
+RUN mkdir -p /workspace /home/workspace/.claude /home/workspace/.blackhouse-auth \
+    && chown -R workspace:workspace /workspace /home/workspace
 WORKDIR /workspace
 
 # Copy entrypoint

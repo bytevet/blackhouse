@@ -25,7 +25,7 @@
  *    https:` and `img-src https:`, which let an artifact fetch — and therefore
  *    exfiltrate to — any host on the internet, from a document authored by an
  *    agent that is otherwise held behind an egress allowlist.
- *    `agent/skills/blackhouse/SKILL.md` and `submit-result.sh` already tell
+ *    The `submit_artifact` MCP tool (`agent/sidecar/mcp.mjs`) already tells
  *    agents that HTML must be self-contained and that "external stylesheets and
  *    scripts may not load in the viewer", so this makes the code match the
  *    contract it already publishes.

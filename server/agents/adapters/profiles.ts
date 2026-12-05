@@ -48,11 +48,24 @@ export interface AdapterProfile {
   // --- idle detection -------------------------------------------------------
 
   /**
-   * How long the PTY must be quiet before this adapter is considered idle by
-   * the server-side signal alone. The sidecar's in-container signal is ANDed
-   * with this one (see Phase 4); PTY-scrape adapters only have this clause.
+   * How long the PTY must be quiet before the activity watcher
+   * (`server/agents/activity.ts`) may call the agent idle. Every CLI gets
+   * this clause; for a CLI with a structured log the sidecar's busy hint can
+   * additionally hold it busy (a long silent `Bash` call), never release it.
    */
   ptyQuietMs: number;
+  /**
+   * Floor on busy after an injection lands. A TUI can take a beat to start
+   * repainting after the submit key, and a quiet PTY in that gap would read
+   * as idle and release the next queued prompt on top of the first.
+   */
+  minBusyAfterInjectMs: number;
+  /**
+   * Whether the sidecar has a session-log adapter for this CLI. Without one
+   * nothing ever posts `turn_end`, so the watcher closes the run itself on
+   * the idle edge.
+   */
+  structuredLog: boolean;
 }
 
 const ESC = Buffer.from([0x1b]);
@@ -67,16 +80,36 @@ const BASE = {
   preSubmitMs: 200,
   chunkBytes: 2048,
   chunkDelayMs: 20,
-  ptyQuietMs: 750,
+  // Spinners repaint at least this often while a turn runs. (unverified per
+  // CLI — "quiet-time thresholds" is on the real-host checklist.)
+  ptyQuietMs: 2500,
+  minBusyAfterInjectMs: 3000,
+  structuredLog: false,
 } satisfies Omit<AdapterProfile, "id" | "label">;
 
 export const PROFILES: Record<AdapterKey, AdapterProfile> = {
   // Ink app, bracketed paste enabled, ESC cancels the in-flight turn.
-  "claude-code": { ...BASE, id: "claude-code", label: "Claude Code" },
+  // The sidecar tails its session JSONL, so a silent tool call is still held
+  // busy by the sidecar hint and quiescence can be a little shorter.
+  "claude-code": {
+    ...BASE,
+    id: "claude-code",
+    label: "Claude Code",
+    ptyQuietMs: 2000,
+    structuredLog: true,
+  },
 
   // Also Ink-based. ESC interrupts, but the composer repaints more slowly
   // after a cancel, so it gets a longer post-interrupt settle. (unverified)
-  codex: { ...BASE, id: "codex", label: "Codex", postInterruptMs: 450 },
+  // Rollout JSONL adapter in the sidecar (`agent/sidecar/adapters/codex.mjs`).
+  codex: {
+    ...BASE,
+    id: "codex",
+    label: "Codex",
+    postInterruptMs: 450,
+    ptyQuietMs: 2500,
+    structuredLog: true,
+  },
 
   // Interrupts on Ctrl-C rather than ESC, and coalesces pastes more
   // aggressively — smaller chunks, wider gaps. (unverified)
@@ -89,6 +122,8 @@ export const PROFILES: Record<AdapterKey, AdapterProfile> = {
     preSubmitMs: 300,
     chunkBytes: 1024,
     chunkDelayMs: 30,
+    // No session-log adapter: quiescence is the whole idle signal.
+    ptyQuietMs: 2500,
   },
 
   // BYO CLIs: assume the least about the target. No bracketed paste (an app
@@ -101,7 +136,7 @@ export const PROFILES: Record<AdapterKey, AdapterProfile> = {
     bracketedPaste: false,
     chunkBytes: 512,
     chunkDelayMs: 30,
-    ptyQuietMs: 1500,
+    ptyQuietMs: 3000,
   },
 
   // `tests/fixtures/mock-agent.sh` and the unit tests. Timings collapsed so
@@ -115,6 +150,9 @@ export const PROFILES: Record<AdapterKey, AdapterProfile> = {
     chunkBytes: 16,
     chunkDelayMs: 1,
     ptyQuietMs: 50,
+    minBusyAfterInjectMs: 20,
+    // The mock TUI writes Claude-shaped records the real adapter maps.
+    structuredLog: true,
   },
 };
 

@@ -155,7 +155,7 @@ export function MembersPage() {
     }
   }
 
-  async function changeRole(row: UserRow, role: string) {
+  async function changeRole(row: UserRow, role: "user" | "admin") {
     setBusy(true);
     setActionError(null);
     try {

@@ -3,7 +3,7 @@
  *
  * An agent is a process on a PTY, and until now the only thing written to that
  * PTY was the human's message body. Nothing said which channel the mention came
- * from — so `post.sh '#channel'` and `submit-result.sh '#channel'` asked the
+ * from — so the agent's posting tools, which then required a '#channel', asked the
  * agent for a fact it had never been given, and with membership in more than
  * one room the destination was a guess.
  *

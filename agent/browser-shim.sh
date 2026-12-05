@@ -5,23 +5,19 @@
 #
 #   ENV BROWSER=/opt/blackhouse/browser-shim.sh
 #
-# Tools like `npm`, `gh`, and various dev servers respect $BROWSER and will
-# invoke us with the URL as the first arg.
+# Tools like `npm`, `gh`, and various dev servers respect $BROWSER and invoke
+# us with the URL as the first argument. Agents themselves use the MCP tool
+# `browser_navigate` (agent/sidecar/mcp.mjs); this shim covers everything else.
+#
+# Talks straight to the in-container browser service on 127.0.0.1:9223. If the
+# service is not running (BLACKHOUSE_ENABLE_BROWSER is not 1) the request fails
+# and the caller sees a non-zero exit, which is the honest answer.
 set -euo pipefail
 
-# The actual browser skill is installed under one of these paths depending on
-# how `npx skills add` was run (global vs per-user). Try both.
-for candidate in \
-  "/opt/blackhouse/skills/blackhouse/browser.sh" \
-  "$HOME/.agents/skills/blackhouse/browser.sh" \
-  "$HOME/.claude/skills/blackhouse/browser.sh"; do
-  if [ -x "$candidate" ]; then
-    exec "$candidate" navigate "$@"
-  fi
-done
+URL="${1:-about:blank}"
+# JSON-escape backslashes and quotes without depending on jq.
+ESCAPED=$(printf '%s' "$URL" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
 
-# Fall back to talking directly to the browser service if the skill file
-# isn't where we expected — still better than failing silently.
 exec curl -fsS -X POST "${BROWSER_SERVICE_URL:-http://127.0.0.1:9223}/browser/control" \
   -H 'content-type: application/json' \
-  -d "$(jq -nc --arg u "${1:-about:blank}" '{action:"navigate", url:$u}')"
+  -d "{\"action\":\"navigate\",\"url\":\"$ESCAPED\"}"

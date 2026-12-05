@@ -23,7 +23,7 @@ import { planInjection } from "../agents/injector.js";
 import { getProfile } from "../agents/adapters/profiles.js";
 import { detectRuntimes } from "../sandbox/registry.js";
 import { artifactBodyHeaders } from "../lib/artifact-csp.js";
-import { channelAccess } from "./channels.js";
+import { canAttachAgent, channelAccess } from "../lib/channel-access.js";
 
 /**
  * Agent handles are the `@name` in a channel. Lowercase-only so that mention
@@ -92,7 +92,10 @@ const app = new Hono<AuthEnv>()
     return c.json(await detectRuntimes());
   })
 
-  .post("/", authMiddleware, async (c) => {
+  // Agents are created, started, stopped and destroyed by admins. Everyone
+  // else *uses* them — mentions, DMs, and the terminal of an agent they share
+  // a channel with.
+  .post("/", authMiddleware, adminMiddleware, async (c) => {
     const parsed = createSchema.safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) {
       return c.json({ error: parsed.error.issues[0]?.message ?? "Invalid input" }, 400);
@@ -141,8 +144,14 @@ const app = new Hono<AuthEnv>()
   })
 
   .get("/:id", authMiddleware, async (c) => {
-    const agent = await requireAgentAccess(c.req.param("id")!, c.get("session").user);
-    return c.json(toAgentSummary(agent));
+    const user = c.get("session").user;
+    const agent = await requireAgentAccess(c.req.param("id")!, user);
+    // The client renders from these flags rather than re-deriving the rules.
+    const viewer = {
+      canAttach: await canAttachAgent(agent.id, user),
+      canManage: user.role === "admin",
+    };
+    return c.json({ ...toAgentSummary(agent), viewer });
   })
 
   /**
@@ -283,13 +292,16 @@ const app = new Hono<AuthEnv>()
     return c.body(artifact.body, 200, artifactBodyHeaders("text/html; charset=utf-8"));
   })
 
-  .post("/:id/start", authMiddleware, async (c) => {
+  .post("/:id/start", authMiddleware, adminMiddleware, async (c) => {
     const agent = await requireAgentAccess(c.req.param("id")!, c.get("session").user);
+    // `{ mode: "login" }` boots the CLI's own sign-in flow instead of the agent,
+    // so an admin can authenticate a subscription once in the terminal.
+    const body = (await c.req.json().catch(() => ({}))) as { mode?: string };
     try {
       // No `status === "running"` short-circuit here: the row can outlive the
       // container it describes. `startAgent` asks the runtime and returns early
       // itself when there is genuinely something alive to return to.
-      const started = await startAgent(agent.id);
+      const started = await startAgent(agent.id, { loginMode: body.mode === "login" });
       // Lifecycle writes were invisible to the rail: only the sidecar's own
       // `/state` heartbeat used to broadcast, so a container coming up or going
       // down never reached a roster that no longer remounts.
@@ -313,11 +325,27 @@ const app = new Hono<AuthEnv>()
     }
   })
 
-  .post("/:id/stop", authMiddleware, async (c) => {
+  .post("/:id/stop", authMiddleware, adminMiddleware, async (c) => {
     const agent = await requireAgentAccess(c.req.param("id")!, c.get("session").user);
     const stopped = await stopAgent(agent.id);
     announce(stopped);
     return c.json(toAgentSummary(stopped));
+  })
+
+  /** Stop then start, as one admin action. Always a normal (not login) start. */
+  .post("/:id/restart", authMiddleware, adminMiddleware, async (c) => {
+    const agent = await requireAgentAccess(c.req.param("id")!, c.get("session").user);
+    await stopAgent(agent.id);
+    try {
+      const started = await startAgent(agent.id);
+      announce(started);
+      return c.json(toAgentSummary(started));
+    } catch (err) {
+      return c.json(
+        { error: `Failed to restart agent: ${err instanceof Error ? err.message : String(err)}` },
+        500,
+      );
+    }
   })
 
   .delete("/:id", authMiddleware, adminMiddleware, async (c) => {
@@ -336,7 +364,12 @@ const app = new Hono<AuthEnv>()
    * adapter's interrupt key first and accepts that in-flight work is lost.
    */
   .post("/:id/inject", authMiddleware, async (c) => {
-    const agent = await requireAgentAccess(c.req.param("id")!, c.get("session").user);
+    const user = c.get("session").user;
+    const agent = await requireAgentAccess(c.req.param("id")!, user);
+    // Raw injection is typing into the terminal, so it has the terminal's gate.
+    if (!(await canAttachAgent(agent.id, user))) {
+      throw new AgentAccessError("You don't share a channel with this agent", 403);
+    }
     const parsed = injectSchema.safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) {
       return c.json({ error: parsed.error.issues[0]?.message ?? "Invalid input" }, 400);

@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import type { createNodeWebSocket } from "@hono/node-ws";
-import { validateAgentForContainer } from "../lib/agent-ws-auth.js";
+import { resolveRunningContainer } from "../lib/agent-ws-auth.js";
+import { authMiddleware } from "../middleware/auth.js";
+import { requireAgentAttach } from "../middleware/agent-attach.js";
 import { dataToBuffer } from "../lib/ws-binary.js";
 import type { PtyHub, PtyPeer } from "../agents/pty-hub.js";
 import { ensurePtyHubConfigured } from "../agents/pty-config.js";
@@ -38,15 +40,16 @@ export function createTerminalRoute(
 
   app.get(
     "/:agentId",
+    authMiddleware,
+    requireAgentAttach,
     upgradeWebSocket((c) => {
       const agentId = c.req.param("agentId")!;
-      const token = c.req.query("token");
 
       return {
         async onOpen(_evt, ws) {
-          const result = await validateAgentForContainer(agentId, token);
+          const result = await resolveRunningContainer(agentId);
           if (!result) {
-            ws.send("[Auth failed or agent not running]");
+            ws.send("[Agent not running]");
             ws.close(4001, "Unauthorized");
             return;
           }

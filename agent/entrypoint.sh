@@ -1,16 +1,5 @@
 #!/bin/bash
 
-# 0) Symlink auth files from config volumes (named volumes can't target single files)
-# Claude Code: ~/.claude.json stored in a separate volume directory
-if [ -d "$HOME/.config/claude-auth" ]; then
-  # If auth file exists in volume, symlink it to where Claude expects it
-  if [ -f "$HOME/.config/claude-auth/.claude.json" ]; then
-    ln -sf "$HOME/.config/claude-auth/.claude.json" "$HOME/.claude.json"
-  fi
-  # After Claude authenticates, copy the file into the volume for persistence
-  trap 'if [ -f "$HOME/.claude.json" ] && [ ! -L "$HOME/.claude.json" ]; then cp "$HOME/.claude.json" "$HOME/.config/claude-auth/.claude.json"; fi' EXIT
-fi
-
 # 1) Git clone (shallow, only if URL provided and not already cloned)
 if [ -n "$GIT_REPO_URL" ]; then
   REPO_DIR="/workspace/$(basename "$GIT_REPO_URL" .git)"
@@ -106,9 +95,9 @@ fi
 # that copy, and if we can't we silently keep the baked-in one. A container
 # with no network still starts a working sidecar.
 #
-# Note this is the same trick the skills install below uses, and it has the
-# same trust model: the tarball comes from the Blackhouse server, which is
-# already the thing holding this container's auth token.
+# Trust model: the tarball comes from the Blackhouse server, which is already
+# the thing holding this container's auth token. The MCP server the agent CLI
+# talks to (`mcp.mjs`) ships in the same tarball, so it updates the same way.
 #
 # Expected layout: the contents of agent/sidecar/ at the tarball root, so
 # index.mjs sits at the top level. Anything else is treated as a bad download
@@ -137,9 +126,9 @@ fi
 # 2d) Start the sidecar. It tails the agent CLI's structured session log and
 # POSTs events to the server, which renders them as the channel transcript.
 # Detached background process, same idiom as 2a / 2b: if it dies the agent is
-# unaffected, the channel just stops updating. Adapters that don't exist for a
-# given CLI make it exit 0 immediately — those agents inherit the server-side
-# PTY scraper instead, which needs nothing in here.
+# unaffected, the channel just stops updating. A CLI with no adapter
+# (antigravity, custom) emits no events; the server decides its busy/idle from
+# PTY quiescence instead, which needs nothing in here.
 if [ -f "$SIDECAR_DIR/index.mjs" ] && [ -n "$AGENT_ID" ] && [ -n "$AGENT_TOKEN" ]; then
   mkdir -p "$HOME/.cache"
   (
@@ -149,111 +138,21 @@ if [ -f "$SIDECAR_DIR/index.mjs" ] && [ -n "$AGENT_ID" ] && [ -n "$AGENT_TOKEN" 
   export SIDECAR_PID
 fi
 
-# 2) Install Blackhouse skills from the server.
+# 2e) Credentials for the Blackhouse MCP server (`mcp.mjs`).
 #
-# Nothing here may block starting the agent. This used to run
-# `npx -y skills add "$BLACKHOUSE_URL"` with no timeout and stderr discarded,
-# which hung the entrypoint outright: `npx -y` fetches a package from
-# registry.npmjs.org, and an agent under gVisor cannot resolve it — Docker's
-# embedded DNS is unreachable from a runsc sandbox, so only the names pinned
-# into /etc/hosts resolve. The container sat at "Installing skills…" forever,
-# never reached the `exec` below, and presented as an agent that started and did
-# nothing. With stderr silenced there was no way to see why.
-#
-# So: the harness first, because `$BLACKHOUSE_URL` is one of the pinned names
-# and is therefore the one host an agent can always reach. `npx` is attempted
-# only afterwards, only if the direct fetch failed, and under a hard timeout.
-# Both paths keep their output — a skills install that quietly did nothing is
-# how this stayed invisible.
-# Fetch every file the harness lists, not just the documentation.
-#
-# This used to pull `SKILL.md` alone and then report "Skills installed". SKILL.md
-# is the file that *describes* `post.sh`, `mention.sh`, `submit-result.sh` and
-# the rest — so the agent read a manual for seven scripts that were never
-# downloaded. Observed on the deployment: an agent finished a report and said it
-# "couldn't submit this as a channel card" because the scripts named in its own
-# instructions did not exist. Posting back to a channel is the product; it had
-# been silently impossible, behind a success message.
-#
-# The file list comes from the harness index rather than being repeated here,
-# for the same reason the index is now read off disk: a third copy of the list
-# is a third thing to drift.
-fetch_skill_files() {
-  index=$(curl -sf --max-time 15 "$BLACKHOUSE_URL/.well-known/agent-skills/index.json") || return 1
-  [ -n "$index" ] || return 1
-
-  # Minimal JSON walk: emit "<skill> <file>" per line. Tracks the current skill
-  # name and whether it is inside that skill's "files" array, so it does not
-  # confuse a skill's `name`/`description` strings for file names.
-  pairs=$(printf '%s' "$index" | tr -d '\n' | awk '
-    { gsub(/[{}]/, "\n&\n"); print }
-  ' | awk '
-    /"name"[[:space:]]*:/ {
-      line = $0
-      sub(/.*"name"[[:space:]]*:[[:space:]]*"/, "", line)
-      sub(/".*/, "", line)
-      skill = line
-    }
-    /"files"[[:space:]]*:/ {
-      line = $0
-      sub(/.*"files"[[:space:]]*:[[:space:]]*\[/, "", line)
-      sub(/\].*/, "", line)
-      n = split(line, parts, ",")
-      for (i = 1; i <= n; i++) {
-        f = parts[i]
-        gsub(/[^A-Za-z0-9._-]/, "", f)
-        if (f != "" && skill != "") print skill " " f
-      }
-    }
-  ')
-  [ -n "$pairs" ] || return 1
-
-  got=0
-  printf '%s\n' "$pairs" | while read -r skill file; do
-    [ -n "$skill" ] && [ -n "$file" ] || continue
-    dest="$HOME/.claude/skills/$skill"
-    mkdir -p "$dest"
-    if curl -sf --max-time 15 \
-        "$BLACKHOUSE_URL/.well-known/agent-skills/$skill/$file" -o "$dest/$file"; then
-      # The scripts are invoked directly by the agent, so they have to be
-      # runnable. Checking out a repo preserves the mode bit; an HTTP body has
-      # no mode to preserve.
-      case "$file" in *.sh) chmod +x "$dest/$file" ;; esac
-    else
-      echo "[blackhouse] WARNING: skill file $skill/$file could not be fetched" >&2
-    fi
-  done
-
-  # The subshell above cannot set `got`, so count what actually landed.
-  count=$(find "$HOME/.claude/skills" -type f -name '*.sh' 2>/dev/null | wc -l | tr -d ' ')
-  [ "${count:-0}" -gt 0 ]
-}
-
-install_skills() {
-  mkdir -p "$HOME/.claude/skills/blackhouse"
-  if fetch_skill_files; then
-    echo "[blackhouse] Skills installed from $BLACKHOUSE_URL"
-    return 0
-  fi
-  echo "[blackhouse] WARNING: skill index fetch failed or yielded no scripts" >&2
-
-  if command -v npx >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
-    echo "[blackhouse] Direct skills fetch failed; trying npx (60s cap)..."
-    if timeout 60 npx -y skills add "$BLACKHOUSE_URL" --yes --global; then
-      echo "[blackhouse] Skills installed via npx"
-      return 0
-    fi
-  fi
-
-  # Not fatal. An agent without the skill scripts can still be mentioned, run,
-  # and be watched — it just cannot post back on its own initiative.
-  echo "[blackhouse] WARNING: could not install skills; continuing without them" >&2
-  return 0
-}
-
-if [ -n "$AGENT_ID" ] && [ -n "$BLACKHOUSE_URL" ]; then
-  echo "[blackhouse] Installing skills from $BLACKHOUSE_URL..."
-  install_skills
+# A file, not just the environment: Codex and agy launch MCP servers with a
+# filtered environment, so AGENT_TOKEN never reaches them. 0600 under a 0700
+# directory — the token is this agent's whole identity to the server.
+if [ -n "$AGENT_ID" ] && [ -n "$AGENT_TOKEN" ] && [ -n "$BLACKHOUSE_URL" ]; then
+  (
+    umask 077
+    mkdir -p "$HOME/.cache/blackhouse"
+    json_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+    printf '{"url":"%s","agentId":"%s","token":"%s"}\n' \
+      "$(json_escape "$BLACKHOUSE_URL")" "$(json_escape "$AGENT_ID")" "$(json_escape "$AGENT_TOKEN")" \
+      >"$HOME/.cache/blackhouse/agent.json"
+    chmod 600 "$HOME/.cache/blackhouse/agent.json"
+  ) || echo "[blackhouse] WARNING: could not write agent.json; MCP tools will rely on env." >&2
 fi
 
 # 3) Hand the PTY to the agent CLI — and to nothing else.
@@ -353,6 +252,29 @@ if [ -n "$AGENT_COMMAND" ]; then
       "the prompt is in \$BLACKHOUSE_SYSTEM_PROMPT_FILE for AGENT_COMMAND to use."
     ;;
   esac
+
+  # 3b) Register the Blackhouse MCP server with this CLI, pre-answer its
+  # first-run dialogs, and (login mode) link its credential file into the
+  # shared auth volume. See agent/sidecar/setup.mjs. Failures are logged and
+  # IGNORED: an agent without MCP tools can still be mentioned and watched; an
+  # agent that never reached the `exec` below cannot.
+  if [ -f "$SIDECAR_DIR/setup.mjs" ] && command -v node >/dev/null 2>&1; then
+    node "$SIDECAR_DIR/setup.mjs" ||
+      echo "[blackhouse] WARNING: setup.mjs reported failures; continuing." >&2
+  fi
+
+  # 3c) Login mode: an admin started this agent to sign the CLI in. The PTY
+  # gets the preset's login command instead of the agent — still exec'd, for
+  # the same reason as below — and the server delivers no runs meanwhile.
+  if [ "$BLACKHOUSE_LOGIN_MODE" = "1" ]; then
+    if [ -z "$BLACKHOUSE_LOGIN_COMMAND" ]; then
+      echo "[blackhouse] BLACKHOUSE_LOGIN_MODE=1 but this CLI has no login command." >&2
+      exit 1
+    fi
+    echo "[blackhouse] LOGIN MODE: $BLACKHOUSE_LOGIN_COMMAND"
+    echo "[blackhouse] Complete the sign-in in this terminal, then restart the agent normally."
+    exec bash -c "exec $BLACKHOUSE_LOGIN_COMMAND"
+  fi
 
   echo "[blackhouse] Starting agent: $AGENT_COMMAND"
   # `bash -c "exec ..."` rather than bare `exec $AGENT_COMMAND`: AGENT_COMMAND

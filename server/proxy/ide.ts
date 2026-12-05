@@ -3,6 +3,7 @@ import type { createNodeWebSocket } from "@hono/node-ws";
 import WebSocket, { type RawData } from "ws";
 import type { AuthEnv } from "../middleware/auth.js";
 import { authMiddleware } from "../middleware/auth.js";
+import { requireAgentAttach } from "../middleware/agent-attach.js";
 import { requireAgentAccess, handleAgentAccessError } from "../lib/agent-access.js";
 import { getContainerEndpoint } from "../lib/docker.js";
 import { rawDataToArrayBuffer } from "../lib/ws-binary.js";
@@ -55,13 +56,19 @@ export function createIdeProxy(
 ) {
   const app = new Hono<AuthEnv>().onError(handleAgentAccessError);
 
-  // Shared auth + ownership guard for everything under :id/ide.
-  app.use("/api/agents/:id/ide/*", authMiddleware, async (c, next) => {
-    const id = c.req.param("id");
-    if (!id) return c.json({ error: "Missing agent id" }, 400);
-    await requireAgentAccess(id, c.get("session").user);
-    await next();
-  });
+  // code-server is a shell on the agent's machine, so it has the terminal's
+  // gate: signed in, an allowed Origin, and a channel shared with the agent.
+  app.use(
+    "/api/agents/:id/ide/*",
+    authMiddleware,
+    async (c, next) => {
+      const id = c.req.param("id");
+      if (!id) return c.json({ error: "Missing agent id" }, 400);
+      await requireAgentAccess(id, c.get("session").user);
+      await next();
+    },
+    requireAgentAttach,
+  );
 
   // GET: branch between WS upgrade and HTTP proxy. code-server uses GET for
   // both its REST surface and the long-lived WS to the editor server.

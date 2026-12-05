@@ -35,15 +35,16 @@ server/
 │   ├── channels.ts     # Channels, keyset transcript, message posting + mention routing
 │   ├── stream.ts       # ONE multiplexed SSE connection per tab
 │   ├── dispatches.ts   # Approve / deny agent→agent dispatch
-│   ├── agent-runtime.ts# Called from INSIDE containers (sidecar + skill scripts)
+│   ├── agent-runtime.ts# Called from INSIDE containers (sidecar + MCP server)
 │   ├── settings.ts     # Blueprints, image builds, docker config, users
-│   └── skills.ts       # .well-known/agent-skills
+│   └── credentials.ts  # Admin write-only provider API keys (/api/settings/credentials)
 ├── agents/
 │   ├── pty-hub.ts      # Server-owned attach stream, scrollback, write mutex
 │   ├── injector.ts     # Prompt → PTY bytes (bracketed paste, interrupt)
 │   ├── lifecycle.ts    # SandboxSpec construction, start/stop/destroy
 │   ├── events.ts       # Sidecar event contract + transcript projection
-│   ├── pty-scrape.ts   # Degraded transcript for CLIs with no structured log
+│   ├── activity.ts     # The single writer of agents.activity (PTY quiescence) + idle-edge drain
+│   ├── cli-presets.ts  # THE description of each CLI: command, login, credentials, egress
 │   ├── dispatch.ts     # Agent→agent approval state machine
 │   └── adapters/       # Per-CLI timing and key-binding profiles
 ├── sandbox/            # Pluggable runtime drivers (see below)
@@ -66,9 +67,8 @@ src/
 agent/                  # Injected into agent containers
 ├── dockerfiles/        # Per-CLI images + mock image for tests
 ├── entrypoint.sh       # Clone, start services, exec the agent CLI
-├── sidecar/            # Tails the CLI's session log, POSTs events
-├── egress-proxy/       # CONNECT proxy with per-agent allowlist
-└── skills/blackhouse/  # Scripts the agent calls to post, mention, submit artifacts
+├── sidecar/            # Session-log adapters (claude, codex), mcp.mjs, setup.mjs
+└── egress-proxy/       # CONNECT proxy with per-agent allowlist
 design/                 # Original hi-fi prototype (historical; the UI is now stock shadcn)
 docs/                   # Implementation plan
 ```
@@ -107,6 +107,14 @@ a coloured dot on the avatar for the process, a pill beside the handle for activ
 `tests/unit/schema.test.ts` fails if anyone folds them back together. All colour mapping lives in
 `src/lib/agent-status.ts`; do not re-derive it per component.
 
+**`agents/activity.ts` is the single writer of `activity`.** A 1s watcher decides it for every CLI from
+PTY quiescence (`hub.quietForMs()` against the profile's `ptyQuietMs`, plus a `minBusyAfterInjectMs`
+floor), drains exactly one queued run per idle edge, and closes the running run on idle for CLIs with
+no session log (`structuredLog: false`). The sidecar's `/state` is an in-memory busy _hint_: it can
+hold a quiet agent busy, never release one. It used to write the column, and since only the Claude
+sidecar ever said idle, Codex and Antigravity agents stayed busy forever after one delivery. The
+watcher attaches the PTY itself at boot and on start, so none of this needs a browser open.
+
 ### The injected prompt is the whole product
 
 `container.attach({tty: true, stdin: true})` yields exactly **one** stdin, and both browser peers and
@@ -130,8 +138,8 @@ banner strobes once per chunk. It looks correct and passes every behavioural tes
 
 ### An agent is told which channel it is answering in — and that line is a hint, not an authority
 
-The PTY used to carry the human's message body and nothing else, while `post.sh` and `submit-result.sh`
-both required a `#channel`. So the scripts asked the agent for a fact it had never been given, and with
+The PTY used to carry the human's message body and nothing else, while the agent's posting tools
+required a `#channel`. So they asked the agent for a fact it had never been given, and with
 membership in more than one room the destination was a guess. Asked for an HTML report, an agent
 published it to an external service instead — the only delivery path it could actually complete.
 
@@ -140,8 +148,8 @@ Two halves fix it, and both are needed. `agents/prompt-preamble.ts` prepends one
 trips slash-command, memory, bash or file-mention modes; and a second write is a second mutex
 acquisition). Profiles without bracketed paste get a one-line, no-LF variant, because a raw newline is
 Enter on most TUIs and a two-line preamble would submit itself. Server-side,
-`resolveTargetChannel` in `api/agent-runtime.ts` makes the channel argument optional and resolves it from
-the run in flight.
+`resolveTargetChannel` in `api/agent-runtime.ts` makes the channel argument of the `post_message` and
+`submit_artifact` MCP tools optional and resolves it from the run in flight.
 
 **The server is the authority.** The agent reads one flat stream of text, so a human whose message opens
 with a line imitating the preamble is indistinguishable from the harness. An explicitly-named _private_
@@ -156,8 +164,8 @@ Artifacts are documents a model wrote. They render in an iframe with **`sandbox=
 `parent.document`, which is not a weaker sandbox but no sandbox at all. Bodies are served under
 `lib/artifact-csp.ts`, which also sets `sandbox allow-scripts` as a _header_ so the guarantee survives
 the URL being opened top-level, and which deliberately allows no `https:` sources — an artifact that
-pulls a CDN library now renders blank rather than being able to exfiltrate anywhere. `SKILL.md` already
-promises agents that external resources may not load.
+pulls a CDN library now renders blank rather than being able to exfiltrate anywhere. The
+`submit_artifact` tool description already tells agents that external resources will not load.
 
 Access is gated by `channelAccess` on the artifact's channel, never by `requireAgentAccess` — that helper
 takes a user and ignores it, so it cannot answer "may _this_ person read this".
@@ -171,6 +179,31 @@ override, where the base is harness _facts_ and is not droppable. Reaching the C
 `entrypoint.sh` writes `$BLACKHOUSE_SYSTEM_PROMPT_FILE` but the stored `agentCommand` must read it, so
 the entrypoint appends `--append-system-prompt` when the command predates the feature — guarded by a
 `contains` check so it cannot double-apply.
+
+### Agents talk back through one MCP server, registered in every CLI
+
+`agent/sidecar/mcp.mjs` is a zero-dependency stdio MCP server exposing `post_message`,
+`submit_artifact`, `set_status`, `list_channels`, `read_channel`, `request_dispatch` and (browser
+enabled only) `browser_navigate`, each mapping onto an `/api/agent-runtime/*` route. It replaced the
+`skills/blackhouse/*.sh` scripts, which only Claude ever received. It reads its credentials from
+`~/.cache/blackhouse/agent.json` (0600, written by `entrypoint.sh`) because Codex and agy launch MCP
+servers with a filtered environment. `agent/sidecar/setup.mjs` runs before the `exec` and merges the
+server into `~/.claude.json`, a marked `# >>> blackhouse` block in `~/.codex/config.toml`, or
+`~/.gemini/config/mcp_config.json` — idempotently, never touching the user's own entries, and never
+fatally. The base system prompt names the tools, and `tests/unit/system-prompt.test.ts` pins the names
+against `tools/list` in both directions.
+
+### One preset per CLI, and two ways to authenticate it
+
+`server/agents/cli-presets.ts` is the only description of a CLI (command, `loginCommand`, credential env,
+auth volume, egress hosts); the seed and the client both read it. Codex runs
+`--dangerously-bypass-approvals-and-sandbox` — the container is the sandbox. An admin either stores a
+provider API key (`provider_credentials`, AES-256-GCM under HKDF of `BETTER_AUTH_SECRET`, write-only
+API) which `buildAgentSpec` injects by CLI, or leaves it unset: then the shared `*-auth` volume mounts at
+`~/.blackhouse-auth` and `setup.mjs` symlinks the CLI's credential file into it (the sidecar copies a
+replaced file back). `startAgent(id, { loginMode: true })` runs the preset's `loginCommand` on the PTY,
+still `exec`'d, and no run is delivered while `agents.login_mode` is set. Anyone who can reach an agent's
+terminal can read its credentials — say so wherever keys are entered.
 
 ### The sandbox fallback must stay visible
 

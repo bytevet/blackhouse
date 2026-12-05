@@ -9,6 +9,7 @@ import { runMigrations } from "./db/migrate.js";
 import { runSeed } from "./db/seed.js";
 import { startBackgroundJobs } from "./lib/scheduler.js";
 import { ensurePtyHubConfigured } from "./agents/pty-config.js";
+import { startActivityWatcher } from "./agents/activity.js";
 import { detectRuntimes } from "./sandbox/registry.js";
 
 // API route modules
@@ -21,9 +22,10 @@ import agentRuntimeRoutes from "./api/agent-runtime.js";
 import dispatchRoutes from "./api/dispatches.js";
 import egressRoutes from "./api/egress.js";
 import settingsRoutes from "./api/settings.js";
-import skillsRoutes from "./api/skills.js";
+import credentialsRoutes from "./api/credentials.js";
 import sidecarDistRoutes from "./api/sidecar-dist.js";
 import { createTerminalRoute } from "./ws/terminal.js";
+import { adminInvites, publicInvites } from "./api/invites.js";
 import { createBrowserWsRoute } from "./ws/browser.js";
 import { createIdeProxy } from "./proxy/ide.js";
 
@@ -69,7 +71,9 @@ const routes = app
   .route("/api/dispatches", dispatchRoutes)
   .route("/api/egress", egressRoutes)
   .route("/api/settings", settingsRoutes)
-  .route("/.well-known/agent-skills", skillsRoutes)
+  .route("/api/settings/credentials", credentialsRoutes)
+  .route("/api/settings/invites", adminInvites)
+  .route("/api/invites", publicInvites)
   .route("/.well-known/blackhouse", sidecarDistRoutes);
 
 // WebSocket terminal
@@ -129,6 +133,9 @@ async function start() {
   // Before any request can arrive: a mention routed to an agent injects onto
   // its PTY, and that path must not depend on a terminal having been opened.
   ensurePtyHubConfigured();
+  // Attaches every running agent and decides busy/idle from PTY quiescence —
+  // the single writer of agents.activity, for every CLI.
+  startActivityWatcher();
 
   startBackgroundJobs();
 

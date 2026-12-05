@@ -183,35 +183,7 @@ describe("PtyHub — attach and peers", () => {
   });
 });
 
-describe("PtyHub — output taps and idle signal", () => {
-  it("onData receives cleaned chunks and unsubscribes", async () => {
-    const { hub, stream } = makeHub();
-    await hub.ensureAttached("s1");
-    const seen: string[] = [];
-    const off = hub.onData("s1", (c) => seen.push(c.toString()));
-
-    stream.emit("data", Buffer.from("a"));
-    off();
-    stream.emit("data", Buffer.from("b"));
-
-    expect(seen).toEqual(["a"]);
-    hub.dispose();
-  });
-
-  it("a throwing listener cannot break the terminal", async () => {
-    const { hub, stream } = makeHub();
-    await hub.ensureAttached("s1");
-    hub.onData("s1", () => {
-      throw new Error("bad consumer");
-    });
-    const peer = new FakePeer();
-    hub.addPeer("s1", peer);
-
-    expect(() => stream.emit("data", Buffer.from("still here"))).not.toThrow();
-    expect(peer.payloads(DATA)).toEqual(["still here"]);
-    hub.dispose();
-  });
-
+describe("PtyHub — idle signal", () => {
   it("timestamps every chunk — lastOutputAt / quietForMs is the idle signal", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));

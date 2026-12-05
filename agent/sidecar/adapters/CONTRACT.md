@@ -7,22 +7,24 @@ particular CLI writes to disk.
 ## The zero-effort option: write no adapter at all
 
 **Emitting nothing is a supported configuration.** If `BLACKHOUSE_ADAPTER`
-names a CLI with no adapter registered, the sidecar logs one line and exits 0.
-The server then falls back to `server/agents/pty-scrape.ts`, which subscribes
-to the PTY hub — it already has every byte the terminal ever printed — strips
-ANSI, and emits coarse `turn_start` / `assistant_text` / `turn_end` events.
+names a CLI with no adapter registered (Antigravity, custom), the sidecar logs
+one line and does no tailing. The server's activity watcher
+(`server/agents/activity.ts`) still decides busy/idle from PTY quiescence for
+every CLI, drains the queue on each idle edge, and — because nothing will ever
+post a `turn_end` for such a CLI — closes the running run itself on idle.
 
-You get a working transcript for free, with these documented losses:
+The documented losses:
 
-- No tool calls. The scraper sees rendered output, not structure, so it cannot
-  tell `◇ Read src/db/schema.ts` from prose that happens to mention a file.
-- No token or cost accounting, so budget caps do not apply to that agent.
-- Weaker idle detection. The scraper only has the PTY-quiet clause, so it
-  cannot tell "finished, waiting for you" from "sitting on a y/n permission
-  prompt". A queued prompt released against a dialog answers the dialog.
+- No transcript rows beyond what the agent posts itself through the Blackhouse
+  MCP tools (`post_message`, `submit_artifact`).
+- No tool calls and no token or cost accounting, so budget caps do not apply.
+- Weaker idle detection. Quiescence alone cannot tell "finished, waiting for
+  you" from "sitting on a y/n permission prompt", so a queued prompt released
+  against a dialog answers the dialog. `setup.mjs` pre-answers the first-run
+  dialogs it knows about for this reason.
 
-That trade is often the right one. Write an adapter when the CLI has a real
-structured log and the tool-level transcript is worth the maintenance.
+Write an adapter when the CLI has a real structured log and the tool-level
+transcript is worth the maintenance. Claude Code and Codex have one.
 
 ## Writing an adapter
 
@@ -69,7 +71,8 @@ until their newline arrives, so you never see half a record.
    what lets the sidecar be stupid about delivery: replay after a restart, an
    offset rewind, or a retried batch all collapse. Prefer an id the CLI itself
    stamps per record (Claude Code writes a `uuid`); fall back to
-   `sha1(path + ":" + offset)`. Where one line yields several events, suffix
+   `sha1(path + ":" + offset)` from `lib/source-ref.mjs` (Codex rollouts have
+   no per-record id, so that adapter always uses it). Where one line yields several events, suffix
    the index: `<base>:0`, `<base>:1`. Max 200 characters.
 6. **`seq` is an ordering hint, not an identity.** It restarts at 0 when the
    container restarts. Never key anything on it.
@@ -96,17 +99,19 @@ What the server does with each:
 
 ### Activity
 
-The sidecar computes idle as: session log quiet for `profile.idleQuietMs`
-**and** the last non-bookkeeping event's type is in `TERMINAL_EVENT_TYPES`.
-It POSTs that on every transition and at least every `profile.heartbeatMs`.
+The sidecar computes a hint: session log quiet for `profile.idleQuietMs`
+**and** the last non-bookkeeping event's type in `TERMINAL_EVENT_TYPES` means
+idle, anything else busy. It POSTs that to `/api/agent-runtime/state` on every
+transition and at least every `profile.heartbeatMs`.
 
-The server ANDs it with its own PTY-quiet clause before releasing a queued
-prompt. Both halves are needed: the log goes quiet during a long `Bash` call
-(busy but silent) and the PTY never goes quiet under a spinner (idle but
-noisy).
+The server treats it as a **busy hint only**. The activity watcher is the
+single writer of `agents.activity`, deciding from PTY quiescence; a fresh busy
+hint can hold a quiet agent busy (a long silent tool call), but nothing the
+sidecar says can make an agent idle. A busy hint stops counting after 20s
+without a heartbeat or 5 minutes of PTY silence, so an adapter that misses a
+turn's end cannot pin an agent busy forever.
 
-Start in `unknown`, never `idle`. Claiming idle before the CLI has finished
-booting releases a queued prompt into a splash screen.
+Start in `unknown`, never `idle`.
 
 ## Testing an adapter without credentials
 

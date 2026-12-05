@@ -16,7 +16,7 @@ FROM node:24-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# curl and jq are the skill scripts' only external dependencies; ca-certificates
+# curl for the boot-time sidecar fetch; ca-certificates
 # so the sidecar's fetch and the boot-time sidecar override can use HTTPS.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl jq ca-certificates \
@@ -33,13 +33,9 @@ COPY agent/sidecar /opt/blackhouse/sidecar
 COPY agent/entrypoint.sh /opt/blackhouse/entrypoint.sh
 COPY tests/fixtures/mock-agent-tui.sh /opt/blackhouse/mock-agent-tui.sh
 
-# Skills are normally fetched from the server at boot. Baking them in as well
-# means the image works offline and a failed fetch is a no-op rather than a
-# missing-tools failure the test would have to distinguish from a real bug.
-COPY agent/skills/blackhouse /home/workspace/.claude/skills/blackhouse
-
+# The Blackhouse MCP server (mcp.mjs) ships inside agent/sidecar above, so
+# there is nothing else to bake in for the agent to talk back with.
 RUN chmod +x /opt/blackhouse/entrypoint.sh /opt/blackhouse/mock-agent-tui.sh \
-    /home/workspace/.claude/skills/blackhouse/*.sh \
     && mkdir -p /workspace /home/workspace/.claude/projects /home/workspace/.cache \
     && chown -R workspace:workspace /workspace /home/workspace
 
