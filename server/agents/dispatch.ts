@@ -91,7 +91,11 @@ export async function createDispatch(input: {
 
   await db
     .update(schema.messages)
-    .set({ metadata: { dispatchId: dispatch.id, autoApproved: autoApprove } })
+    // `toAgentId` rides on the card itself so a client that has not yet
+    // fetched the dispatch row (it arrived live) can still name the target.
+    .set({
+      metadata: { dispatchId: dispatch.id, autoApproved: autoApprove, toAgentId: toAgent.id },
+    })
     .where(eq(schema.messages.id, card.id));
 
   await announceMessage({ channelId: channel.id, messageId: card.id });

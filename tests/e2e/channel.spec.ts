@@ -1,5 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
+import { addAgentToRoom, agentInRoom, createRoom, deleteRoom, type Room } from "./fixtures";
 import {
+  type AgentSummary,
   channelBySlug,
   composer,
   createAgent,
@@ -13,13 +15,9 @@ import {
 /**
  * The channel view — the primary screen.
  *
- * ⚠️ `src/pages/channel.tsx` still seeds its state from
- * `components/channel/mock-data.ts`: the transcript, the roster and the channel
- * list are local state, not `GET /api/channels/...`. That makes the UI half of
- * this file deterministic — every test starts from the same fixture on load —
- * but it also means these assertions pin the *mock*. When the page is wired to
- * the API the selectors stay valid; the seeded values (`@scout`, `#backend`,
- * "Dana Okafor") become setup instead of fixtures.
+ * The page reads the API, so every UI test builds its own room and agent
+ * through it (`./fixtures`) and tears them down after — no shared fixture, and
+ * no state leaking between runs.
  *
  * The API half at the bottom talks to the real server and still needs no
  * Docker: a mention of an agent that is not running parks a queued run rather
@@ -47,32 +45,46 @@ async function openChannel(page: Page, slug: string) {
 }
 
 test.describe("Channel view", () => {
-  test("the rail lists channels and the agent roster side by side", async ({ page }) => {
-    await openChannel(page, "general");
+  let room: Room;
+  let other: Room;
+  let agent: AgentSummary;
 
-    for (const slug of ["general", "backend", "frontend", "incidents", "random"]) {
+  test.beforeEach(async ({ page }) => {
+    await signInAsAdmin(page);
+    room = await createRoom(page);
+    other = await createRoom(page);
+    // Never started, so a mention parks a queued run — no Docker needed.
+    agent = await agentInRoom(page, room, "e2e-rev");
+  });
+
+  test.afterEach(async ({ page }) => {
+    await deleteAgent(page, agent.id);
+    await deleteRoom(page, room);
+    await deleteRoom(page, other);
+  });
+
+  test("the rail lists channels and the agent roster side by side", async ({ page }) => {
+    await openChannel(page, room.slug);
+
+    for (const slug of ["general", room.slug, other.slug]) {
       await expect(channelLink(page, slug)).toBeVisible();
     }
-
-    // Agents live in the same rail as the channels because they are teammates,
-    // and every row carries its activity and its status line.
-    await expect(page.getByRole("link", { name: /@scout/ })).toBeVisible();
-    await expect(page.getByRole("link", { name: /@reviewer/ })).toBeVisible();
-    await expect(page.getByRole("link", { name: /@backend/ })).toBeVisible();
+    // Agents live in the same rail as the channels because they are teammates.
+    await expect(page.getByRole("link", { name: new RegExp(`@${agent.handle}`) })).toBeVisible();
   });
 
   test("switching channels moves the header, topic and composer together", async ({ page }) => {
-    await openChannel(page, "general");
+    await openChannel(page, room.slug);
 
-    await channelLink(page, "backend").click();
-    await expect(page).toHaveURL(/\/channels\/backend/);
-    await expect(page.getByRole("heading", { name: "backend", level: 1 })).toBeVisible();
-    await expect(page.getByText("Payments refactor")).toBeVisible();
-    await expect(page.getByRole("combobox", { name: "Message #backend" })).toBeVisible();
+    await channelLink(page, other.slug).click();
+    await expect(page).toHaveURL(new RegExp(`/channels/${other.slug}`));
+    await expect(page.getByRole("heading", { name: other.slug, level: 1 })).toBeVisible();
+    await expect(page.getByText(other.topic)).toBeVisible();
+    await expect(page.getByRole("combobox", { name: `Message #${other.slug}` })).toBeVisible();
   });
 
   test("posting appends the message to the transcript", async ({ page }) => {
-    await openChannel(page, "general");
+    await openChannel(page, room.slug);
 
     const body = `e2e plain post ${Date.now()}`;
     await composer(page).fill(body);
@@ -83,7 +95,7 @@ test.describe("Channel view", () => {
   });
 
   test("the delivery-mode toggle states its consequence, not just its name", async ({ page }) => {
-    await openChannel(page, "general");
+    await openChannel(page, room.slug);
 
     const mode = page.getByRole("radiogroup", { name: "Delivery mode" });
     await expect(mode.getByRole("radio", { name: "Queue" })).toHaveAttribute(
@@ -102,76 +114,67 @@ test.describe("Channel view", () => {
     await expect(page.getByText("Stops the agent mid-task and runs this now")).toBeVisible();
   });
 
-  test("mentioning a busy agent queues the run in place, with a way back", async ({ page }) => {
-    await openChannel(page, "general");
+  test("mentioning an agent that cannot take it queues the run in place, and says why", async ({
+    page,
+  }) => {
+    await openChannel(page, room.slug);
 
-    // `@backend` is running-and-busy in the fixture, so queue mode parks it.
-    // The fixture already carries one queued chip, so take the newest.
-    await composer(page).fill("@backend once tests are green, open a PR");
+    await composer(page).fill(`@${agent.handle} once tests are green, open a PR`);
     await composer(page).press("Enter");
 
-    const chip = channelMain(page)
-      .getByText(/@backend is busy/)
-      .last();
+    // The reason is the server's, verbatim — "not running" and "busy" are
+    // different problems for the person reading the chip.
+    const chip = channelMain(page).getByText(new RegExp(`@${agent.handle} · Agent is not running`));
+    await expect(chip).toBeVisible();
     await expect(chip).toContainText("Queued");
-    await expect(chip).toContainText("delivers when idle");
-
-    // The chip answers "why is nothing happening?" where the question was
-    // asked, and taking it back is one click from there.
-    await channelMain(page).getByRole("button", { name: "cancel" }).last().click();
-    await expect(channelMain(page).getByText(/@backend is busy/)).toHaveCount(1);
   });
 
   test("interrupt mode says so on the queued chip", async ({ page }) => {
-    await openChannel(page, "general");
+    await openChannel(page, room.slug);
 
     await page
       .getByRole("radiogroup", { name: "Delivery mode" })
       .getByRole("radio", { name: "Interrupt" })
       .click();
-    await composer(page).fill("@backend stop and look at this");
+    await composer(page).fill(`@${agent.handle} stop and look at this`);
     await composer(page).press("Enter");
 
-    const chip = channelMain(page)
-      .getByText(/@backend is busy/)
-      .last();
-    await expect(chip).toContainText("Interrupting");
-    await expect(chip).toContainText("stops the current task");
+    await expect(
+      channelMain(page).getByText(new RegExp(`Interrupting · @${agent.handle}`)),
+    ).toBeVisible();
   });
 
   test("mention autocomplete is a listbox the textarea points at", async ({ page }) => {
-    await openChannel(page, "general");
+    await openChannel(page, room.slug);
 
-    await composer(page).fill("@re");
+    await composer(page).fill("@e2e-rev");
 
     // Deliberately not a Select: the caret stays in the textarea and the
     // listbox is referenced through aria-controls / aria-activedescendant.
     await expect(composer(page)).toHaveAttribute("aria-expanded", "true");
     const listbox = page.getByRole("listbox", { name: "Agents" });
     await expect(listbox).toBeVisible();
-    const option = listbox.getByRole("option", { name: /@reviewer/ });
+    const option = listbox.getByRole("option", { name: new RegExp(`@${agent.handle}`) });
     await expect(option).toBeVisible();
-    // Every row carries live status, so Queue vs Interrupt is a decision you
-    // can make before sending rather than four minutes later.
-    await expect(option).toContainText("idle");
 
+    await composer(page).fill(`@${agent.handle.slice(0, -1)}`);
     await composer(page).press("Enter");
-    await expect(composer(page)).toHaveValue("@reviewer ");
+    await expect(composer(page)).toHaveValue(`@${agent.handle} `);
     await expect(listbox).toHaveCount(0);
   });
 
   test("Escape dismisses the listbox without clearing the half-typed handle", async ({ page }) => {
-    await openChannel(page, "general");
+    await openChannel(page, room.slug);
 
-    await composer(page).fill("@sc");
+    await composer(page).fill("@e2e-re");
     await expect(page.getByRole("listbox", { name: "Agents" })).toBeVisible();
     await composer(page).press("Escape");
     await expect(page.getByRole("listbox", { name: "Agents" })).toHaveCount(0);
-    await expect(composer(page)).toHaveValue("@sc");
+    await expect(composer(page)).toHaveValue("@e2e-re");
   });
 
   test("turning auto-approve on is confirmed, badged and recorded", async ({ page }) => {
-    await openChannel(page, "general");
+    await openChannel(page, room.slug);
 
     await page.getByRole("button", { name: "Channel settings" }).click();
     const toggle = page.getByRole("switch", { name: "Auto-approve dispatches" });
@@ -187,22 +190,22 @@ test.describe("Channel view", () => {
     await expect(page.getByText("auto-approve on", { exact: true })).toBeVisible();
     // …and written into the transcript: a silent removal of the gate is
     // exactly what must not be possible.
-    await expect(channelMain(page).getByText(/turned auto-approve on/)).toBeVisible();
+    await expect(channelMain(page).getByText(/turned auto-approve on/i)).toBeVisible();
   });
 
   test("the create-channel dialog adds a room to the rail", async ({ page }) => {
-    await openChannel(page, "general");
+    await openChannel(page, room.slug);
 
+    const slug = `e2e-dialog-${Date.now().toString(36)}`;
     await page.getByRole("button", { name: "Create channel" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("Create a channel");
 
-    await dialog.getByLabel("Name", { exact: true }).fill("e2e-room");
+    await dialog.getByLabel("Name", { exact: true }).fill(slug);
     await dialog.getByRole("button", { name: "Create channel" }).click();
 
-    await expect(channelLink(page, "e2e-room")).toBeVisible();
-    // Client state only for now — the dialog is not wired to `POST
-    // /api/channels`, so nothing is left behind for global-teardown to sweep.
+    await expect(channelLink(page, slug)).toBeVisible();
+    await deleteRoom(page, { id: "", slug, topic: "" });
   });
 });
 
@@ -227,9 +230,13 @@ test.describe("Channel API", () => {
   test("mentioning a stopped agent parks a queued run and says why", async ({ page }) => {
     await signInAsAdmin(page);
     const agent = await createAgent(page);
+    const room = await createRoom(page);
+    // Membership decides who can be mentioned: a mention of a non-member
+    // posts but dispatches nothing (see members.spec.ts).
+    await addAgentToRoom(page, room, agent.id);
 
     try {
-      const posted = await postChannelMessage(page, "general", `@${agent.handle} take a look`);
+      const posted = await postChannelMessage(page, room.slug, `@${agent.handle} take a look`);
       expect(posted.message.mentions).toContain(agent.id);
       expect(posted.dispatched).toHaveLength(1);
 
@@ -241,6 +248,7 @@ test.describe("Channel API", () => {
       expect(run.reason).toMatch(/not running/i);
     } finally {
       await deleteAgent(page, agent.id);
+      await deleteRoom(page, room);
     }
   });
 

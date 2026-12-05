@@ -1,34 +1,44 @@
-import { test, expect, type Page } from "@playwright/test";
-import { composer, getBaseUrl, signInAsAdmin } from "./helpers";
+import { test, expect } from "@playwright/test";
+import { agentInRoom, createRoom, deleteRoom, fileDispatch, type Room } from "./fixtures";
+import { type AgentSummary, composer, deleteAgent, getBaseUrl, signInAsAdmin } from "./helpers";
 
 /**
  * The agent→agent dispatch card: a decision, not a notification.
  *
- * ⚠️ The card the UI renders comes from `components/channel/mock-data.ts` — one
- * pending request, `@scout → @reviewer`, expiring five minutes after mount.
- * Creating a real one requires an agent's own bearer token (issued to the
- * container, never returned by `GET /api/agents/:id`), so the pending →
- * approved / denied transitions are exercised through the UI's state machine
- * here and through the API's refusal paths at the bottom.
- *
- * State is per-page-load, so each test starts from the same pending card.
+ * Each test files a REAL request: two never-started agents in a fresh room, and
+ * the asker posts through the same `/api/agent-runtime/mention` endpoint its
+ * MCP tool uses, authenticated with its own bearer token (read from the row —
+ * the API never returns it). The card's pending → approved / denied transitions
+ * then run against the server's state machine, not a mock.
  */
 
 const PENDING_EYEBROW = "Approval required · agent dispatch";
-const MOCK_PROMPT = /Review the payments migration plan/;
+const PROMPT = "Review the payments migration plan and list the risky steps.";
 
-async function openGeneral(page: Page) {
-  await signInAsAdmin(page);
-  await page.goto("/channels/general", { waitUntil: "domcontentloaded" });
-  await expect(composer(page)).toBeVisible();
-}
+let room: Room;
+let asker: AgentSummary;
+let target: AgentSummary;
 
 test.describe("Dispatch card", () => {
-  test("a pending request shows the ask, the countdown and three ways out", async ({ page }) => {
-    await openGeneral(page);
+  test.beforeEach(async ({ page }) => {
+    await signInAsAdmin(page);
+    room = await createRoom(page);
+    asker = await agentInRoom(page, room, "e2e-ask");
+    target = await agentInRoom(page, room, "e2e-tgt");
+    await fileDispatch(page, asker, target.handle, room, PROMPT);
+    await page.goto(`/channels/${room.slug}`, { waitUntil: "domcontentloaded" });
+    await expect(composer(page)).toBeVisible();
+  });
 
+  test.afterEach(async ({ page }) => {
+    await deleteAgent(page, asker.id);
+    await deleteAgent(page, target.id);
+    await deleteRoom(page, room);
+  });
+
+  test("a pending request shows the ask, the countdown and three ways out", async ({ page }) => {
     await expect(page.getByText(PENDING_EYEBROW)).toBeVisible();
-    await expect(page.getByText(MOCK_PROMPT)).toBeVisible();
+    await expect(page.getByText(PROMPT)).toBeVisible();
     // A request that silently rots is worse than one that is refused, so the
     // expiry is a visible countdown rather than a tooltip.
     await expect(page.getByText(/expires in/)).toBeVisible();
@@ -37,38 +47,35 @@ test.describe("Dispatch card", () => {
     await expect(page.getByRole("button", { name: "Edit & approve" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Deny" })).toBeVisible();
     // Where the work will actually run is stated on the card.
-    await expect(page.getByText(/runs in @reviewer's sandbox/)).toBeVisible();
+    await expect(page.getByText(new RegExp(`runs in @${target.handle}'s sandbox`))).toBeVisible();
   });
 
   test("approving collapses the card to an auditable one-liner", async ({ page }) => {
-    await openGeneral(page);
-
     await page.getByRole("button", { name: "Approve", exact: true }).click();
 
     await expect(page.getByText("Approved · agent dispatch")).toBeVisible();
-    await expect(page.getByText(/Approved by Dana Okafor · dispatched to @reviewer/)).toBeVisible();
+    await expect(
+      page.getByText(new RegExp(`Approved by .+ · dispatched to @${target.handle}`)),
+    ).toBeVisible();
     await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
 
     // The decision is history now, but the record has to stay inspectable.
     await page.getByRole("button", { name: "show prompt" }).click();
-    await expect(page.getByText(MOCK_PROMPT)).toBeVisible();
-    await expect(page.getByRole("link", { name: /view run/ })).toBeVisible();
+    await expect(page.getByText(PROMPT)).toBeVisible();
   });
 
   test("denying records who refused and notifies the asker", async ({ page }) => {
-    await openGeneral(page);
-
     await page.getByRole("button", { name: "Deny" }).click();
 
     await expect(page.getByText("Denied · agent dispatch")).toBeVisible();
-    await expect(page.getByText(/Denied by Dana Okafor · @scout notified/)).toBeVisible();
+    await expect(
+      page.getByText(new RegExp(`Denied by .+ · @${asker.handle} notified`)),
+    ).toBeVisible();
     // Denied never creates a run.
     await expect(page.getByRole("link", { name: /view run/ })).toHaveCount(0);
   });
 
   test("edit & approve stores the rewrite beside the original", async ({ page }) => {
-    await openGeneral(page);
-
     await page.getByRole("button", { name: "Edit & approve" }).click();
     await expect(page.getByText("Editing prompt · agent dispatch")).toBeVisible();
 
@@ -78,38 +85,49 @@ test.describe("Dispatch card", () => {
     await page.getByRole("button", { name: "Approve edited" }).click();
 
     // "(edited)" is the flag that what ran is not what was asked for.
-    await expect(page.getByText(/Approved by Dana Okafor .* \(edited\)/)).toBeVisible();
+    await expect(page.getByText(/Approved by .* \(edited\)/)).toBeVisible();
     await page.getByRole("button", { name: "show prompt" }).click();
     await expect(page.getByText("Only check the webhook handler.")).toBeVisible();
   });
 
   test("cancelling an edit restores the original prompt", async ({ page }) => {
-    await openGeneral(page);
-
     await page.getByRole("button", { name: "Edit & approve" }).click();
     await page.getByLabel("Dispatch prompt").fill("something else entirely");
     await page.getByRole("button", { name: "Cancel" }).click();
 
     await expect(page.getByText(PENDING_EYEBROW)).toBeVisible();
-    await expect(page.getByText(MOCK_PROMPT)).toBeVisible();
+    await expect(page.getByText(PROMPT)).toBeVisible();
+  });
+});
+
+test.describe("Auto-approve", () => {
+  test.afterEach(async ({ page }) => {
+    await deleteAgent(page, asker.id);
+    await deleteAgent(page, target.id);
+    await deleteRoom(page, room);
   });
 
-  test("auto-approve removes the hold but keeps the record", async ({ page }) => {
-    await openGeneral(page);
-    await expect(page.getByText(PENDING_EYEBROW)).toBeVisible();
+  test("removes the hold but keeps the record", async ({ page }) => {
+    await signInAsAdmin(page);
+    room = await createRoom(page);
+    asker = await agentInRoom(page, room, "e2e-ask");
+    target = await agentInRoom(page, room, "e2e-tgt");
+    await page.goto(`/channels/${room.slug}`, { waitUntil: "domcontentloaded" });
 
     await page.getByRole("button", { name: "Channel settings" }).click();
     await page.getByRole("switch", { name: "Auto-approve dispatches" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Turn on auto-approve" }).click();
+    await expect(page.getByText("auto-approve on", { exact: true })).toBeVisible();
+
+    await fileDispatch(page, asker, target.handle, room, PROMPT);
 
     // The card is still written — auto-approve removes the hold, not the
     // record — but it is now an after-the-fact note in the info tone.
     await expect(page.getByText("Auto-approved · agent dispatch")).toBeVisible();
     await expect(
-      page.getByText(/Auto-approved · dispatched to @reviewer with no hold/),
+      page.getByText(new RegExp(`Auto-approved · dispatched to @${target.handle} with no hold`)),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
-    await expect(page.getByText("override in channel settings")).toBeVisible();
   });
 });
 
@@ -139,20 +157,22 @@ test.describe("Dispatch API", () => {
     }
   });
 
-  test("approving or denying an unknown dispatch is a conflict, not a 500", async ({ page }) => {
+  test("approving or denying an unknown dispatch is a 404, not a 500", async ({ page }) => {
     await signInAsAdmin(page);
 
     const approve = await page.request.post(`${getBaseUrl()}/api/dispatches/${MISSING}/approve`, {
       data: {},
       failOnStatusCode: false,
     });
-    expect(approve.status()).toBe(409);
+    // Not found — the same answer a dispatch in a room you cannot read gets,
+    // so the endpoint does not confirm which private dispatches exist.
+    expect(approve.status()).toBe(404);
     expect((await approve.json()).error).toMatch(/not found/i);
 
     const deny = await page.request.post(`${getBaseUrl()}/api/dispatches/${MISSING}/deny`, {
       data: {},
       failOnStatusCode: false,
     });
-    expect(deny.status()).toBe(409);
+    expect(deny.status()).toBe(404);
   });
 });

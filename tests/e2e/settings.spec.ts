@@ -75,8 +75,10 @@ test.describe("Blueprints", () => {
     await signInAsAdmin(page);
     await page.goto("/settings/blueprints", { waitUntil: "domcontentloaded" });
 
-    const name = "E2E Blueprint";
-    const renamed = "E2E Blueprint Renamed";
+    // Names are unique, so each run gets its own.
+    const stamp = Date.now().toString(36);
+    const name = `E2E Blueprint ${stamp}`;
+    const renamed = `E2E Blueprint ${stamp} Renamed`;
 
     await page.getByRole("button", { name: "New blueprint" }).first().click();
     let dialog = page.getByRole("dialog");
@@ -96,7 +98,7 @@ test.describe("Blueprints", () => {
     await expect(page.getByText(renamed, { exact: true })).toBeVisible({ timeout: 10000 });
 
     await card(page, renamed, "Delete").getByRole("button", { name: "Delete" }).click();
-    dialog = page.getByRole("dialog");
+    dialog = page.getByRole("alertdialog");
     await expect(dialog).toContainText("Delete this blueprint?");
     // Agents already spawned from it keep running — the dialog says so.
     await expect(dialog).toContainText(/keep running/);
@@ -179,7 +181,8 @@ test.describe("Members", () => {
       .getByRole("button", { name: "Remove" })
       .click();
 
-    dialog = page.getByRole("dialog");
+    // Destructive confirmations are alert dialogs.
+    dialog = page.getByRole("alertdialog");
     await expect(dialog).toContainText("Remove this member?");
     await dialog.getByRole("button", { name: "Remove" }).click();
 

@@ -90,9 +90,9 @@ test.describe("Agent pane", () => {
       const ide = page.getByRole("tab", { name: "IDE", exact: true });
       await ide.click();
       await expect(ide).toHaveAttribute("aria-selected", "true");
-      await expect(
-        page.getByText("The agent is creating. Start it to open the IDE."),
-      ).toBeVisible();
+      // The seeded blueprints ship with the code editor off (it is a heavy,
+      // optional service), so the pane says that rather than "start it".
+      await expect(page.getByText("IDE is off for this blueprint.")).toBeVisible();
     });
 
     test("split mode pins the terminal to the left pane", async ({ page }) => {

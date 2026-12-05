@@ -295,6 +295,28 @@ const app = new Hono<AuthEnv>()
 
   .delete("/blueprints/:id", adminMiddleware, async (c) => {
     const id = c.req.param("id");
+    // Agents keep a reference to the blueprint they were made from — destroyed
+    // ones too, because their runs and transcript still point at them. Say so
+    // instead of surfacing the foreign-key violation as a 500.
+    const users = await db
+      .select({ handle: schema.agents.handle, status: schema.agents.status })
+      .from(schema.agents)
+      .where(eq(schema.agents.blueprintId, id));
+    if (users.length > 0) {
+      const live = users.filter((u) => u.status !== "destroyed");
+      return c.json(
+        {
+          error:
+            live.length > 0
+              ? `${live.length} agent(s) still use this blueprint (${live
+                  .slice(0, 3)
+                  .map((u) => `@${u.handle}`)
+                  .join(", ")}${live.length > 3 ? ", …" : ""}). Destroy them first.`
+              : "Destroyed agents still reference this blueprint for their history, so it can't be deleted.",
+        },
+        409,
+      );
+    }
     await db.delete(schema.agentBlueprints).where(eq(schema.agentBlueprints.id, id));
     return c.json({ success: true });
   })
