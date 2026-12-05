@@ -32,7 +32,10 @@ server/
 ├── index.ts            # App entry — mounts routes, boots background jobs, probes runtimes
 ├── api/
 │   ├── agents.ts       # Agent CRUD, lifecycle, and the raw inject endpoint
-│   ├── channels.ts     # Channels, keyset transcript, message posting + mention routing
+│   ├── channels.ts     # Channels, read cursor, keyset transcript, posting, edit/delete, mention routing
+│   ├── dms.ts          # Open a DM (get-or-create) + who you can DM
+│   ├── search.ts       # Full-text message search, scoped to readable rooms
+│   ├── invites.ts      # Invite links: admin create/list/revoke; public accept (password or GitHub)
 │   ├── stream.ts       # ONE multiplexed SSE connection per tab
 │   ├── dispatches.ts   # Approve / deny agent→agent dispatch
 │   ├── agent-runtime.ts# Called from INSIDE containers (sidecar + MCP server)
@@ -253,6 +256,51 @@ connection; calling `useChannelStream` anywhere else silently opens a second one
 and costs every user a connection for the life of the tab. `tests/unit/one-stream.test.ts` fails if a
 second caller appears.
 
+### Access is one module, and a terminal is a keyboard
+
+`server/lib/channel-access.ts` holds every rule about who sees what: `channelAccess` (read + agent roster),
+`readableChannelsWhere` (the one SQL predicate behind the channel list, SSE topics, dispatches and search),
+`canManage` (channel owner or admin), `canAddMembers`, and `canAttachAgent`. Do not re-derive a rule in a
+route; add it here and return a `viewer` block so the client renders from flags.
+
+Roles are `user` and `admin` (`user.role` is NOT NULL + CHECK). Admins create, start, stop, restart and
+destroy agents; everyone else _uses_ them. Opening an agent's terminal, browser or IDE — or raw-injecting —
+requires sharing a live channel (or DM) with it. Those sockets authenticate **on the HTTP upgrade**
+(`authMiddleware` + `middleware/agent-attach.ts`, which also checks `Origin` against cross-site WebSocket
+hijacking). Never go back to a `?token=` scheme: the session cookie is httpOnly, the client could not read
+it, and the old "check only if a token is present" path left every terminal open.
+
+Admins read every channel but **not other people's DMs** — the admin override stops at `kind = 'dm'`.
+
+### Accounts are invite-only
+
+`emailAndPassword.disableSignUp` is on, and `databaseHooks.user.create.before` in `lib/auth.ts` is the single
+gate: server-side `auth.api.createUser` calls (admin route, invite accept, which pass no request) and admin
+sessions are allowed; any other HTTP-originated create — in practice a first GitHub sign-in — must carry a
+valid `bh_invite` cookie, claimed atomically (`lib/invites.ts`). Invite links are single-use, expire, and
+only `sha256(token)` is stored. The known-password `user`/`test1234` is seeded only with
+`BLACKHOUSE_SEED_TEST_USER=1` (dev compose and e2e).
+
+### DMs are channels; unread is a cursor; every new message goes through one announcer
+
+A DM is a channel with `kind = 'dm'`, `is_private`, a fixed two-member roster and a unique `dm_key`
+(`lib/dms.ts`), so every private-channel rule covers it. In a user↔agent DM every human post routes to the
+agent without an `@mention`, and the preamble says who it is from.
+
+`channel_members.cursor_seq` is the read cursor for humans and agents alike; `POST /:key/read` only moves it
+forward. Unread counts conversation from others (text, artifacts, dispatch cards — never tool events or
+system lines); in a DM every unread message is a mention. People join public channels on account creation
+and the rail lists joined rooms plus "Browse channels".
+
+**Every insert of a message calls `announceMessage` (`lib/message-events.ts`)** — it emits `message.created`
+on the channel topic, `channel.activity` and `notify` on each recipient's `user:<id>` topic. The stream adds
+`user:<me>` server-side; clients can never subscribe to a `user:` topic themselves. A bare `message.created`
+emit at a new insert site silently loses badges and notifications.
+
+Edits never re-dispatch (agents already have the original in their terminal); deletes are tombstones
+(`body` null, `deleted_at`) and cancel still-queued runs. Search is Postgres FTS over a generated
+`search_tsv` column, scoped by `readableChannelsWhere`.
+
 ### Auto-approve is a safety surface
 
 A channel's auto-approve switch disables the only human gate on agent→agent dispatch. Flipping it
@@ -295,6 +343,7 @@ drizzle-kit cannot express (partial indexes, CHECK constraints) and verify the g
 | `BLACKHOUSE_AGENT_RESOLV_CONF`              | Host path of a resolv.conf to mount in agents | seeded on the Docker host          |
 | `DOCKER_HOST_SOCKET`                        | Docker/Podman socket path                     | `/var/run/docker.sock`             |
 | `BLACKHOUSE_MIGRATE_LENIENT`                | Warn instead of throwing on migration failure | unset                              |
+| `BLACKHOUSE_SEED_TEST_USER`                 | Seed the known non-admin `user` / `test1234`  | unset (dev compose + e2e set `1`)  |
 | `BLACKHOUSE_DEBUG_SHELL`                    | Drop to a shell after the agent CLI exits     | unset                              |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | GitHub OAuth                                  | —                                  |
 

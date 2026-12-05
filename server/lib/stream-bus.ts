@@ -15,7 +15,7 @@ import { EventEmitter } from "node:events";
  * Postgres LISTEN/NOTIFY here; nothing else about the design changes.
  */
 
-export type StreamTopic = `channel:${string}` | `agent:${string}` | "workspace";
+export type StreamTopic = `channel:${string}` | `agent:${string}` | `user:${string}` | "workspace";
 
 export type StreamEvent =
   | { type: "message.created"; channelId: string; messageId: string }
@@ -29,6 +29,25 @@ export type StreamEvent =
   | { type: "channel.members"; channelId: string }
   | { type: "channel.updated"; channelId: string }
   | { type: "channel.deleted"; channelId: string }
+  /** Something new in a room — enough for the rail to bump its unread badge. */
+  | {
+      type: "channel.activity";
+      channelId: string;
+      seq: number;
+      authorUserId: string | null;
+      mentionsYou?: boolean;
+    }
+  /** This user read up to `seq` in a room (from another tab, or this one). */
+  | { type: "channel.read"; channelId: string; seq: number }
+  /** A desktop notification for one user: a DM, or a mention of them. */
+  | {
+      type: "notify";
+      channelId: string;
+      messageId: string;
+      reason: "dm" | "mention";
+      title: string;
+      preview: string;
+    }
   | { type: "agent.created"; agentId: string }
   | { type: "agent.removed"; agentId: string }
   | { type: "agent.status_line"; agentId: string; statusLine: string | null }

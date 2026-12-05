@@ -43,6 +43,13 @@
       "when": 1786704804954,
       "tag": "0005_cli_parity",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1786704804955,
+      "tag": "0006_slack_ux",
+      "breakpoints": true
     }
   ]
 }

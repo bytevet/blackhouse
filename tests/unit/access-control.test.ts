@@ -102,8 +102,12 @@ describe("readableChannelsWhere — the one SQL predicate for listing rooms", ()
     return pred ? new PgDialect().sqlToQuery(pred) : null;
   };
 
-  it("is no filter at all for an admin", () => {
-    expect(toSql(admin)).toBeNull();
+  it("lets an admin read every channel, but not other people's DMs", () => {
+    const q = toSql(admin)!;
+    expect(q.sql).toMatch(/"kind" = \$1/);
+    expect(q.params[0]).toBe("channel");
+    // …or a membership of their own, which is how an admin sees their own DMs.
+    expect(q.params).toContain("a");
   });
 
   it("keeps public rooms and joins private ones on the caller's own membership", () => {

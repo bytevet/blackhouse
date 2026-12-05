@@ -31,7 +31,9 @@ async function authorizeTopics(
   const channelIds = requested
     .filter((t) => t.startsWith("channel:"))
     .map((t) => t.slice("channel:".length));
-  if (channelIds.length === 0 || user.role === "admin") return requested;
+  // No admin shortcut: admins read every channel but not other people's DMs,
+  // and `readableChannelIds` is where that distinction lives.
+  if (channelIds.length === 0) return requested;
 
   // Same predicate as the channel list, so a room you cannot list is a room
   // whose frames you cannot hear.
@@ -53,8 +55,13 @@ async function authorizeTopics(
  */
 const app = new Hono<AuthEnv>().get("/", authMiddleware, async (c) => {
   const requested: StreamTopic[] = parseTopics(c.req.query("topics"));
-  const topics = await authorizeTopics(requested, c.get("session").user);
+  const user = c.get("session").user;
+  const topics = await authorizeTopics(requested, user);
   if (topics.length === 0) topics.push("workspace");
+  // Every tab hears its own user's frames — unread counts, notifications —
+  // without asking. Clients cannot request a `user:` topic (`parseTopics`
+  // drops it), so this is the only way onto one, and only onto your own.
+  topics.push(`user:${user.id}`);
 
   return streamSSE(c, async (stream) => {
     let closed = false;

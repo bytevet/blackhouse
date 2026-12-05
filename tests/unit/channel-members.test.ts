@@ -66,11 +66,13 @@ vi.mock("../../server/db/index.js", async () => {
             dbState.calls.push({ op: "insert", table: name, values: list });
             // Enough of a row for the caller to read an id back off it.
             const inserted = list.map((v) => ({ id: `${name}-${++dbState.seq}`, ...v }));
-            return {
+            const result = {
               returning: () => Promise.resolve(inserted),
+              onConflictDoNothing: () => result,
               then: (ok: (r: Row[]) => unknown, fail?: (e: unknown) => unknown) =>
                 Promise.resolve(inserted).then(ok, fail),
             };
+            return result;
           },
         };
       },
@@ -316,7 +318,7 @@ describe("SSE topics — unauthorized ones are dropped, not rejected", () => {
     const res = await stream(`workspace,channel:${PUBLIC}`);
 
     expect(res.status).toBe(200);
-    expect(await readyTopics(res)).toEqual(["workspace", `channel:${PUBLIC}`]);
+    expect(await readyTopics(res)).toEqual(["workspace", `channel:${PUBLIC}`, "user:u-alice"]);
   });
 
   it("drops a private channel topic while the rest of the connection survives", async () => {
@@ -332,25 +334,56 @@ describe("SSE topics — unauthorized ones are dropped, not rejected", () => {
     const res = await stream(`workspace,channel:${PUBLIC},channel:${PRIVATE},agent:${AGENT}`);
 
     expect(res.status).toBe(200);
-    expect(await readyTopics(res)).toEqual(["workspace", `channel:${PUBLIC}`, `agent:${AGENT}`]);
+    expect(await readyTopics(res)).toEqual([
+      "workspace",
+      `channel:${PUBLIC}`,
+      `agent:${AGENT}`,
+      "user:u-alice",
+    ]);
   });
 
   it("keeps a private channel topic for a member", async () => {
     dbState.rows["channels"] = [{ id: PRIVATE, isPrivate: true }];
     dbState.rows["channel_members"] = [{ channelId: PRIVATE }];
 
-    expect(await readyTopics(await stream(`channel:${PRIVATE}`))).toEqual([`channel:${PRIVATE}`]);
+    expect(await readyTopics(await stream(`channel:${PRIVATE}`))).toEqual([
+      `channel:${PRIVATE}`,
+      "user:u-alice",
+    ]);
   });
 
-  it("lets an admin subscribe without touching the tables", async () => {
-    // The admin bypass returns before any lookup, so an admin with a hundred
-    // topics open costs nothing. Both halves matter: the topics survive, and
-    // no query ran to decide it.
+  it("lets an admin hear a private channel without a membership row", async () => {
     session.user = admin;
-    dbState.rows["channels"] = [{ id: PRIVATE, isPrivate: true }];
+    dbState.rows["channels"] = [{ id: PRIVATE, isPrivate: true, kind: "channel" }];
+    dbState.rows["channel_members"] = [];
 
-    expect(await readyTopics(await stream(`channel:${PRIVATE}`))).toEqual([`channel:${PRIVATE}`]);
-    expect(dbState.calls).toEqual([]);
+    expect(await readyTopics(await stream(`channel:${PRIVATE}`))).toEqual([
+      `channel:${PRIVATE}`,
+      "user:u-admin",
+    ]);
+  });
+
+  it("does not let an admin hear someone else's DM", async () => {
+    // Admins administer channels; a DM is a conversation between two people,
+    // so the admin override stops there.
+    session.user = admin;
+    dbState.rows["channels"] = [{ id: PRIVATE, isPrivate: true, kind: "dm" }];
+    dbState.rows["channel_members"] = [];
+
+    expect(await readyTopics(await stream(`channel:${PRIVATE}`))).toEqual([
+      "workspace",
+      "user:u-admin",
+    ]);
+  });
+
+  it("puts each user on their own user topic, never anyone else's", async () => {
+    // Clients cannot ask for a `user:` topic at all — `parseTopics` drops it —
+    // so the server-added one is the only way onto it.
+    dbState.rows["channels"] = [];
+    expect(await readyTopics(await stream(`user:u-admin,workspace`))).toEqual([
+      "workspace",
+      "user:u-alice",
+    ]);
   });
 
   it("falls back to workspace when everything asked for was dropped", async () => {
@@ -359,7 +392,10 @@ describe("SSE topics — unauthorized ones are dropped, not rejected", () => {
     dbState.rows["channels"] = [{ id: PRIVATE, isPrivate: true }];
     dbState.rows["channel_members"] = [];
 
-    expect(await readyTopics(await stream(`channel:${PRIVATE}`))).toEqual(["workspace"]);
+    expect(await readyTopics(await stream(`channel:${PRIVATE}`))).toEqual([
+      "workspace",
+      "user:u-alice",
+    ]);
   });
 });
 

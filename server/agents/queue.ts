@@ -39,7 +39,7 @@ type RunRow = typeof schema.runs.$inferSelect;
  */
 export async function deliverRun(
   agent: AgentRow,
-  run: Pick<RunRow, "id" | "prompt" | "injectionMode" | "channelId">,
+  run: Pick<RunRow, "id" | "prompt" | "injectionMode" | "channelId" | "requesterUserId">,
 ): Promise<void> {
   // An agent in login mode has a sign-in flow on its PTY, not the agent CLI.
   // A prompt typed there would be answered by `claude /login` or a device-code
@@ -61,11 +61,20 @@ export async function deliverRun(
   // queued run) funnel through this function precisely so they cannot drift.
   const [channel] = run.channelId
     ? await db
-        .select({ slug: schema.channels.slug })
+        .select({ slug: schema.channels.slug, kind: schema.channels.kind })
         .from(schema.channels)
         .where(eq(schema.channels.id, run.channelId))
         .limit(1)
     : [];
+  // In a DM, say who it is from; the sender is the run's requesting human.
+  const [dmSender] =
+    channel?.kind === "dm" && run.requesterUserId
+      ? await db
+          .select({ name: schema.user.name })
+          .from(schema.user)
+          .where(eq(schema.user.id, run.requesterUserId))
+          .limit(1)
+      : [];
 
   const hub = getPtyHub();
   await hub.ensureAttached(agent.id);
@@ -89,6 +98,7 @@ export async function deliverRun(
       preamble: channelPreamble({
         slug: channel?.slug,
         bracketedPaste: profile.bracketedPaste,
+        dmFrom: dmSender?.name ?? null,
       }),
     }),
   );

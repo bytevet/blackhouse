@@ -35,6 +35,12 @@ export interface PreambleInput {
    * get one line with no LF at all.
    */
   bracketedPaste: boolean;
+  /**
+   * Set when the room is a direct message: the sender's display name. The agent
+   * then knows it is in a one-to-one conversation, and its reply still goes to
+   * the same room (the slug), which is all the posting tools need.
+   */
+  dmFrom?: string | null;
 }
 
 /**
@@ -48,6 +54,11 @@ export interface PreambleInput {
 export function channelPreamble(input: PreambleInput): string {
   const slug = input.slug?.trim().replace(/^#/, "").slice(0, MAX_SLUG);
   if (!slug) return "";
+  const from = input.dmFrom
+    ?.replace(/[\r\n\t]+/g, " ")
+    .trim()
+    .slice(0, MAX_SLUG);
+  if (from) return `[blackhouse] direct message from ${from} (#${slug}) — reply here.`;
   return `[blackhouse] channel #${slug} — reply here.`;
 }
 

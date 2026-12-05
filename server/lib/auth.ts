@@ -2,7 +2,7 @@ import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { admin, username } from "better-auth/plugins";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import * as schema from "../db/schema.js";
 import { consumeInvite, INVITE_COOKIE, readCookie, userCreateGate } from "./invites.js";
@@ -74,6 +74,16 @@ export const auth = betterAuth({
           return { data: { ...data, role: invite.role } };
         },
         after: async (user) => {
+          // A new person starts in every public channel, caught up — the same
+          // state migration 0006 put existing people in.
+          await db.execute(sql`
+            INSERT INTO channel_members (channel_id, user_id, role, cursor_seq)
+            SELECT c.id, ${user.id}, 'member',
+                   COALESCE((SELECT max(m.seq) FROM messages m WHERE m.channel_id = c.id), 0)
+            FROM channels c
+            WHERE c.is_private = false AND c.is_archived = false
+            ON CONFLICT DO NOTHING`);
+
           const inviteId = pendingInviteByEmail.get(user.email.toLowerCase());
           if (!inviteId) return;
           pendingInviteByEmail.delete(user.email.toLowerCase());

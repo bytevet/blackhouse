@@ -12,9 +12,13 @@ import {
   index,
   uniqueIndex,
   check,
+  customType,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
+
+/** Postgres `tsvector`, for the generated search column. */
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 
 // --- Better Auth managed tables ---
 //
@@ -144,6 +148,11 @@ export const egressPolicyEnum = pgEnum("egress_policy", ["none", "allowlist", "o
 export const egressScopeEnum = pgEnum("egress_scope", ["workspace", "blueprint", "agent"]);
 
 export const channelMemberRoleEnum = pgEnum("channel_member_role", ["owner", "member"]);
+
+/** A room is a channel or a direct message. DMs are private channels with a
+ *  fixed membership and a deterministic `dm_key`, so every private-channel
+ *  rule (read gate, SSE topics, agent access) covers them for free. */
+export const channelKindEnum = pgEnum("channel_kind", ["channel", "dm"]);
 
 export const messageAuthorKindEnum = pgEnum("message_author_kind", ["user", "agent", "system"]);
 
@@ -426,6 +435,10 @@ export const channels = pgTable(
     slug: text("slug").notNull().unique(),
     name: text("name").notNull(),
     topic: text("topic"),
+    kind: channelKindEnum("kind").notNull().default("channel"),
+    /** DMs only: the sorted participants, `u:<userId>` / `a:<agentId>` joined
+     *  with `|`. Unique, which is what makes get-or-create race-free. */
+    dmKey: text("dm_key").unique(),
     isPrivate: boolean("is_private").notNull().default(false),
     isArchived: boolean("is_archived").notNull().default(false),
     /** Project context shown in the header (`acme/storefront @ main`) and
@@ -448,6 +461,8 @@ export const channels = pgTable(
     index("idx_channels_active")
       .on(table.name)
       .where(sql`is_archived = false`),
+    check("channels_dm_has_key", sql`(${table.kind} = 'dm') = (${table.dmKey} IS NOT NULL)`),
+    check("channels_dm_is_private", sql`${table.kind} = 'channel' OR ${table.isPrivate}`),
   ],
 );
 
@@ -462,11 +477,9 @@ export const channelMembers = pgTable(
     agentId: uuid("agent_id").references(() => agents.id, { onDelete: "cascade" }),
     userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     role: channelMemberRoleEnum("role").notNull().default("member"),
-    /** Humans: drives the unread pill. */
-    lastReadAt: timestamp("last_read_at"),
-    /** Agents: the last `messages.seq` this agent has consumed via
-     *  the `read_channel` tool. Replaces the old per-message ack rows — one cursor per
-     *  member instead of a row per delivery. */
+    /** The last `messages.seq` this member has read. Humans: drives unread
+     *  and mention counts (`POST /api/channels/:key/read`). Agents: what they
+     *  have consumed via the `read_channel` MCP tool. */
     cursorSeq: bigint("cursor_seq", { mode: "number" }).notNull().default(0),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
@@ -529,10 +542,22 @@ export const messages = pgTable(
      *  within a 60s window in app code — see the index note below. */
     requestId: text("request_id"),
     runId: uuid("run_id").references((): AnyPgColumn => runs.id, { onDelete: "set null" }),
+    /** Set when the author edited the body. Agents that already received the
+     *  original keep it — it was typed into their terminal. */
+    editedAt: timestamp("edited_at"),
+    /** Soft delete: the body is cleared and the row stays as a tombstone, so
+     *  sidecar replays (deduped on agent_events) cannot resurrect it. */
+    deletedAt: timestamp("deleted_at"),
+    /** Full-text search over `body`. Generated in SQL (migration 0006); never
+     *  written by the app. */
+    searchTsv: tsvector("search_tsv").generatedAlwaysAs(
+      sql`to_tsvector('simple', coalesce(body, ''))`,
+    ),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (table) => [
+    index("idx_messages_search").using("gin", table.searchTsv),
     // Keyset pagination and the SSE tail both order by this. Unique
     // because `seq` comes from a sequence — free integrity check.
     uniqueIndex("idx_messages_channel_seq").on(table.channelId, table.seq),
@@ -562,16 +587,27 @@ export const messageMentions = pgTable(
     messageId: uuid("message_id")
       .notNull()
       .references(() => messages.id, { onDelete: "cascade" }),
-    agentId: uuid("agent_id")
-      .notNull()
-      .references(() => agents.id, { onDelete: "cascade" }),
+    /** Exactly one of agentId / userId — CHECK below. An agent mention
+     *  becomes a run; a person mention becomes a badge and a notification. */
+    agentId: uuid("agent_id").references(() => agents.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => [
+    check(
+      "message_mentions_exactly_one_subject",
+      sql`(${table.agentId} IS NOT NULL)::int + (${table.userId} IS NOT NULL)::int = 1`,
+    ),
     // Mentioning `@scout` twice in one message is one mention, and
     // makes mention→run creation idempotent on retry.
-    uniqueIndex("uq_message_mentions").on(table.messageId, table.agentId),
+    uniqueIndex("uq_message_mentions")
+      .on(table.messageId, table.agentId)
+      .where(sql`agent_id IS NOT NULL`),
+    uniqueIndex("uq_message_mentions_user")
+      .on(table.messageId, table.userId)
+      .where(sql`user_id IS NOT NULL`),
     index("idx_message_mentions_agent").on(table.agentId, table.createdAt),
+    index("idx_message_mentions_user").on(table.userId, table.createdAt),
   ],
 );
 

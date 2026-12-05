@@ -5,6 +5,7 @@ import { db } from "../db/index.js";
 import * as schema from "../db/schema.js";
 import { authAgentToken, bearerToken } from "../lib/agent-token-auth.js";
 import { streamBus } from "../lib/stream-bus.js";
+import { announceMessage } from "../lib/message-events.js";
 import { noteSidecarState } from "../agents/activity.js";
 import {
   ingestSchema,
@@ -131,11 +132,7 @@ const routes = app
           })
           .returning();
 
-        streamBus.emit(`channel:${openRun.channelId}`, {
-          type: "message.created",
-          channelId: openRun.channelId,
-          messageId: message.id,
-        });
+        await announceMessage({ channelId: openRun.channelId, messageId: message.id });
       }
 
       if (ev.type === "turn_end" && openRun) {
@@ -346,11 +343,7 @@ const routes = app
       })
       .returning();
 
-    streamBus.emit(`channel:${channel.id}`, {
-      type: "message.created",
-      channelId: channel.id,
-      messageId: message.id,
-    });
+    await announceMessage({ channelId: channel.id, messageId: message.id });
 
     return c.json({ message, deduped: false }, 201);
   })
@@ -489,11 +482,7 @@ const routes = app
       .set({ metadata: { artifactId: artifact.id } })
       .where(eq(schema.messages.id, message.id));
 
-    streamBus.emit(`channel:${channel.id}`, {
-      type: "message.created",
-      channelId: channel.id,
-      messageId: message.id,
-    });
+    await announceMessage({ channelId: channel.id, messageId: message.id });
 
     // `channel` echoes back what the server resolved, not what the caller
     // guessed. When the channel was inferred the tool reports this, so a wrong
@@ -686,11 +675,7 @@ async function applySpend(
         })
         .returning();
 
-      streamBus.emit(`channel:${run.channelId}`, {
-        type: "message.created",
-        channelId: run.channelId,
-        messageId: message.id,
-      });
+      await announceMessage({ channelId: run.channelId, messageId: message.id });
     }
   }
 }

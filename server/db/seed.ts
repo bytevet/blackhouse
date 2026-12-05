@@ -140,11 +140,26 @@ export async function runSeed() {
   // Seed a default channel so a fresh install has somewhere to talk.
   const existingChannels = await db.select().from(schema.channels).limit(1);
   if (existingChannels.length === 0) {
-    await db.insert(schema.channels).values({
-      slug: "general",
-      name: "general",
-      topic: "Everything, until it needs its own room.",
-    });
+    const [general] = await db
+      .insert(schema.channels)
+      .values({
+        slug: "general",
+        name: "general",
+        topic: "Everything, until it needs its own room.",
+      })
+      .returning();
+    // Everyone seeded above joins it. Seeded accounts are inserted directly,
+    // not through Better Auth, so the user-create hook that joins new people
+    // to public channels never ran for them.
+    const people = await db.select({ id: schema.user.id }).from(schema.user);
+    if (people.length > 0) {
+      await db
+        .insert(schema.channelMembers)
+        .values(
+          people.map((p) => ({ channelId: general.id, userId: p.id, role: "member" as const })),
+        )
+        .onConflictDoNothing();
+    }
     console.log("[blackhouse] Default #general channel created.");
   }
 

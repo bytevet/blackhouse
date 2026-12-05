@@ -1,12 +1,15 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { and, desc, eq, inArray, isNotNull, lt, ne, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, lt, ne, or, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { db } from "../db/index.js";
 import * as schema from "../db/schema.js";
 import { authMiddleware, type AuthEnv } from "../middleware/auth.js";
 import { parseMentions } from "../lib/mentions.js";
 import { streamBus } from "../lib/stream-bus.js";
+import { announceMessage, announceRead, membersAmong } from "../lib/message-events.js";
+import { latestSeq, roomBadges, roomCountsFor, roomStatesFor } from "../lib/unread.js";
+import { dmPeers } from "../lib/dms.js";
 import { deliverRun } from "../agents/queue.js";
 import {
   canAddMembers,
@@ -91,6 +94,7 @@ async function loadManageable(c: Context<AuthEnv>) {
   const user = c.get("session").user;
   const access = await channelAccess(channel, user);
   if (!access.canRead) return c.json({ error: "Channel not found" }, 404);
+  if (channel.kind === "dm") return dmIsFixed(c);
   if (!canManage(access, user)) {
     return c.json({ error: "Only the channel owner or an admin can do that" }, 403);
   }
@@ -120,13 +124,55 @@ async function setArchived(c: Context<AuthEnv>, archived: boolean) {
         : `${user.name} unarchived this channel.`,
     })
     .returning();
-  streamBus.emit(`channel:${channel.id}`, {
-    type: "message.created",
-    channelId: channel.id,
-    messageId: note.id,
-  });
+  await announceMessage({ channelId: channel.id, messageId: note.id });
   announceChannel(channel.id);
   return c.json(updated);
+}
+
+/**
+ * Load a message the caller may edit (author, text, not deleted) or delete
+ * (author or admin), or the response that says why not.
+ */
+async function loadOwnMessage(c: Context<AuthEnv>, action: "edit" | "delete") {
+  const channel = await channelBySlugOrId(c.req.param("key")!);
+  if (!channel) return c.json({ error: "Channel not found" }, 404);
+  const user = c.get("session").user;
+  const access = await channelAccess(channel, user);
+  if (!access.canRead) return c.json({ error: "Channel not found" }, 404);
+
+  const messageId = c.req.param("messageId")!;
+  if (!/^[0-9a-f-]{36}$/i.test(messageId)) return c.json({ error: "Message not found" }, 404);
+  const [message] = await db
+    .select()
+    .from(schema.messages)
+    .where(and(eq(schema.messages.id, messageId), eq(schema.messages.channelId, channel.id)))
+    .limit(1);
+  if (!message || message.deletedAt) return c.json({ error: "Message not found" }, 404);
+
+  const decision = messageActionAllowed(action, message, user);
+  if (decision !== "ok") return c.json({ error: decision }, 403);
+  return { channel, message, user };
+}
+
+/** Pure: may this user edit / delete this message? "ok" or the reason why not. */
+export function messageActionAllowed(
+  action: "edit" | "delete",
+  message: Pick<typeof schema.messages.$inferSelect, "authorUserId" | "kind">,
+  user: { id: string; role?: string | null },
+): "ok" | string {
+  const isAuthor = message.authorUserId === user.id;
+  if (action === "edit") {
+    if (!isAuthor) return "You can only edit your own messages";
+    if (message.kind !== "text") return "Only text messages can be edited";
+    return "ok";
+  }
+  if (isAuthor || isAdmin(user)) return "ok";
+  return "You can only delete your own messages";
+}
+
+/** A DM is between its two participants: no adds, removals, renames or settings. */
+function dmIsFixed(c: { json: (b: unknown, s: 409) => Response }) {
+  return c.json({ error: "A direct message has a fixed membership and no settings" }, 409);
 }
 
 /** 404 rather than 403 — a private channel should not confirm it exists. */
@@ -136,6 +182,11 @@ function notFound(c: { json: (b: unknown, s: 404) => Response }) {
 
 const app = new Hono<AuthEnv>()
 
+  /**
+   * The rooms this person can see — channels and their own DMs — with what the
+   * rail needs: whether they have joined, unread and mention counts, and for a
+   * DM who is on the other end. `?archived=1` lists archived channels instead.
+   */
   .get("/", authMiddleware, async (c) => {
     const user = c.get("session").user;
     const archived = c.req.query("archived") === "1";
@@ -144,7 +195,26 @@ const app = new Hono<AuthEnv>()
       .from(schema.channels)
       .where(and(eq(schema.channels.isArchived, archived), readableChannelsWhere(user)))
       .orderBy(schema.channels.slug);
-    return c.json(rows);
+
+    const states = await roomStatesFor(user.id);
+    const joinedIds = rows.filter((r) => states.has(r.id)).map((r) => r.id);
+    const counts = await roomCountsFor(user.id, joinedIds);
+    const peers = await dmPeers(
+      rows.filter((r) => r.kind === "dm" && states.has(r.id)).map((r) => r.id),
+      user.id,
+    );
+
+    return c.json(
+      rows
+        // A DM appears only to its participants, admins included.
+        .filter((r) => r.kind !== "dm" || states.has(r.id))
+        .map((r) => ({
+          ...r,
+          ...roomBadges(r.kind, states.get(r.id), counts.get(r.id)),
+          lastReadSeq: states.get(r.id)?.cursorSeq ?? 0,
+          peer: r.kind === "dm" ? (peers.get(r.id) ?? null) : null,
+        })),
+    );
   })
 
   .post("/", authMiddleware, async (c) => {
@@ -192,6 +262,70 @@ const app = new Hono<AuthEnv>()
       .onConflictDoNothing();
 
     return c.json(created, 201);
+  })
+
+  /**
+   * Mark read up to `seq` (default: the newest message). Reading a public
+   * channel you have not joined joins it — opening a room is the Slack-shaped
+   * way in. The cursor only moves forward, so a stale tab cannot un-read.
+   */
+  .post("/:key/read", authMiddleware, async (c) => {
+    const channel = await channelBySlugOrId(c.req.param("key")!);
+    if (!channel) return c.json({ error: "Channel not found" }, 404);
+    const user = c.get("session").user;
+    const access = await channelAccess(channel, user);
+    if (!access.canRead) return notFound(c);
+
+    const parsed = z
+      .object({ seq: z.number().int().nonnegative().optional() })
+      .safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) return c.json({ error: "Invalid input" }, 400);
+    const seq = parsed.data.seq ?? (await latestSeq(channel.id));
+
+    if (!access.isMember) {
+      if (channel.isPrivate) return c.json({ ok: true, seq });
+      await db
+        .insert(schema.channelMembers)
+        .values({ channelId: channel.id, userId: user.id, role: "member", cursorSeq: seq })
+        .onConflictDoNothing();
+      announceMembers(channel.id);
+    } else {
+      await db
+        .update(schema.channelMembers)
+        .set({ cursorSeq: sql`greatest(${schema.channelMembers.cursorSeq}, ${seq})` })
+        .where(
+          and(
+            eq(schema.channelMembers.channelId, channel.id),
+            eq(schema.channelMembers.userId, user.id),
+          ),
+        );
+    }
+    announceRead(user.id, channel.id, seq);
+    return c.json({ ok: true, seq });
+  })
+
+  /** Join a public channel (from "Browse channels"), caught up to now. */
+  .post("/:key/join", authMiddleware, async (c) => {
+    const channel = await channelBySlugOrId(c.req.param("key")!);
+    if (!channel) return c.json({ error: "Channel not found" }, 404);
+    const user = c.get("session").user;
+    const access = await channelAccess(channel, user);
+    if (!access.canRead) return notFound(c);
+    if (channel.isPrivate) {
+      return c.json({ error: "Private channels are joined by invitation from a member" }, 403);
+    }
+    if (channel.isArchived) return c.json({ error: "This channel is archived" }, 409);
+    await db
+      .insert(schema.channelMembers)
+      .values({
+        channelId: channel.id,
+        userId: user.id,
+        role: "member",
+        cursorSeq: await latestSeq(channel.id),
+      })
+      .onConflictDoNothing();
+    announceMembers(channel.id);
+    return c.json({ ok: true });
   })
 
   .get("/:key", authMiddleware, async (c) => {
@@ -311,6 +445,7 @@ const app = new Hono<AuthEnv>()
     if (!channel) return c.json({ error: "Channel not found" }, 404);
     const access = await channelAccess(channel, c.get("session").user);
     if (!access.canRead) return notFound(c);
+    if (channel.kind === "dm") return dmIsFixed(c);
 
     const parsed = z
       .object({ enabled: z.boolean() })
@@ -343,11 +478,7 @@ const app = new Hono<AuthEnv>()
       })
       .returning();
 
-    streamBus.emit(`channel:${channel.id}`, {
-      type: "message.created",
-      channelId: channel.id,
-      messageId: systemMessage.id,
-    });
+    await announceMessage({ channelId: channel.id, messageId: systemMessage.id });
 
     return c.json(updated);
   })
@@ -358,6 +489,7 @@ const app = new Hono<AuthEnv>()
     const user = c.get("session").user;
     const access = await channelAccess(channel, user);
     if (!access.canRead) return notFound(c);
+    if (channel.kind === "dm") return dmIsFixed(c);
     if (!canAddMembers(channel, access, user)) {
       return c.json({ error: "Only members can add people to a private channel" }, 403);
     }
@@ -495,6 +627,7 @@ const app = new Hono<AuthEnv>()
 
     const memberId = c.req.param("memberId")!;
     const user = c.get("session").user;
+    if (channel.kind === "dm") return dmIsFixed(c);
 
     // Leaving is always allowed; removing someone (or some agent) else takes
     // the channel's owner or an admin.
@@ -692,6 +825,89 @@ const app = new Hono<AuthEnv>()
   })
 
   /**
+   * Edit your own message.
+   *
+   * Agents that already received it keep the original — it was typed into
+   * their terminal — so an edit creates no runs and sends no notifications. It
+   * can only *narrow* who the message mentions; a run still waiting in the
+   * queue picks up the new text, which is the one place an edit can still
+   * change what an agent is asked.
+   */
+  .patch("/:key/messages/:messageId", authMiddleware, async (c) => {
+    const loaded = await loadOwnMessage(c, "edit");
+    if (loaded instanceof Response) return loaded;
+    const { channel, message } = loaded;
+
+    const parsed = z
+      .object({ body: z.string().min(1).max(20_000) })
+      .safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) return c.json({ error: "Invalid input" }, 400);
+    const body = parsed.data.body;
+
+    const stillNamed = new Set(parseMentions(body).map((m) => m.handle));
+    const agents = message.mentions.length
+      ? await db
+          .select({ id: schema.agents.id, handle: schema.agents.handle })
+          .from(schema.agents)
+          .where(inArray(schema.agents.id, message.mentions))
+      : [];
+    const mentions = agents.filter((a) => stillNamed.has(a.handle)).map((a) => a.id);
+
+    const [updated] = await db
+      .update(schema.messages)
+      .set({ body, mentions, editedAt: new Date(), updatedAt: new Date() })
+      .where(eq(schema.messages.id, message.id))
+      .returning();
+
+    await db
+      .update(schema.runs)
+      .set({ prompt: body, updatedAt: new Date() })
+      .where(and(eq(schema.runs.triggerMessageId, message.id), eq(schema.runs.status, "queued")));
+
+    streamBus.emit(`channel:${channel.id}`, {
+      type: "message.updated",
+      channelId: channel.id,
+      messageId: message.id,
+    });
+    return c.json(updated);
+  })
+
+  /**
+   * Delete a message: the author, or an admin. A tombstone, not a row delete —
+   * the body is cleared and runs still queued from it are cancelled.
+   */
+  .delete("/:key/messages/:messageId", authMiddleware, async (c) => {
+    const loaded = await loadOwnMessage(c, "delete");
+    if (loaded instanceof Response) return loaded;
+    const { channel, message } = loaded;
+
+    await db
+      .update(schema.messages)
+      .set({ body: null, mentions: [], deletedAt: new Date(), updatedAt: new Date() })
+      .where(eq(schema.messages.id, message.id));
+    const cancelled = await db
+      .update(schema.runs)
+      .set({ status: "cancelled", finishedAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(schema.runs.triggerMessageId, message.id), eq(schema.runs.status, "queued")))
+      .returning({ id: schema.runs.id, agentId: schema.runs.agentId });
+    for (const run of cancelled) {
+      streamBus.emitAll([`channel:${channel.id}`, `agent:${run.agentId}`], {
+        type: "run.updated",
+        agentId: run.agentId,
+        runId: run.id,
+        status: "cancelled",
+      });
+    }
+
+    streamBus.emit(`channel:${channel.id}`, {
+      type: "message.updated",
+      channelId: channel.id,
+      messageId: message.id,
+    });
+    return c.json({ ok: true });
+  })
+
+  /**
    * Post a message, and route any `@mentions` to their agents.
    *
    * A mention becomes a `run`, and the run's prompt is written onto the
@@ -736,6 +952,38 @@ const app = new Hono<AuthEnv>()
     const mentionedAgents = resolved.filter((a) => access.agentIds.has(a.id));
     const notMembers = resolved.filter((a) => !access.agentIds.has(a.id)).map((a) => a.handle);
 
+    // In a DM with an agent, every message is addressed to it — nobody types
+    // `@scout` to the one agent they are talking to.
+    if (channel.kind === "dm") {
+      const dmAgents = await db
+        .select()
+        .from(schema.agents)
+        .where(inArray(schema.agents.id, [...access.agentIds]));
+      for (const a of dmAgents) {
+        if (!mentionedAgents.some((m) => m.id === a.id)) mentionedAgents.push(a);
+      }
+    }
+
+    // People mentioned by username. Only people who can read the room count —
+    // a mention must not notify someone about a private conversation.
+    const agentHandles = new Set(resolved.map((a) => a.handle));
+    const userHandles = handles.filter((h) => !agentHandles.has(h));
+    const namedUsers = userHandles.length
+      ? await db
+          .select({ id: schema.user.id })
+          .from(schema.user)
+          .where(inArray(schema.user.username, userHandles))
+      : [];
+    const readers = channel.isPrivate
+      ? await membersAmong(
+          channel.id,
+          namedUsers.map((u) => u.id),
+        )
+      : new Set(namedUsers.map((u) => u.id));
+    const mentionedUserIds = namedUsers
+      .map((u) => u.id)
+      .filter((id) => readers.has(id) && id !== user.id);
+
     const [message] = await db
       .insert(schema.messages)
       .values({
@@ -745,24 +993,40 @@ const app = new Hono<AuthEnv>()
         kind: "text",
         body,
         mentions: mentionedAgents.map((a) => a.id),
+        metadata: mentionedUserIds.length ? { mentionedUserIds } : null,
         requestId: requestId ?? null,
       })
       .returning();
 
-    if (mentionedAgents.length) {
-      await db.insert(schema.messageMentions).values(
-        mentionedAgents.map((agent) => ({
-          messageId: message.id,
-          agentId: agent.id,
-        })),
-      );
+    const mentionRows = [
+      ...mentionedAgents.map((agent) => ({ messageId: message.id, agentId: agent.id })),
+      ...mentionedUserIds.map((userId) => ({ messageId: message.id, userId })),
+    ];
+    if (mentionRows.length) {
+      await db.insert(schema.messageMentions).values(mentionRows).onConflictDoNothing();
     }
 
-    streamBus.emit(`channel:${channel.id}`, {
-      type: "message.created",
-      channelId: channel.id,
-      messageId: message.id,
-    });
+    // Posting is reading: the author is caught up to their own message, and
+    // posting in a public channel you had not joined joins it.
+    if (access.isMember) {
+      await db
+        .update(schema.channelMembers)
+        .set({ cursorSeq: sql`greatest(${schema.channelMembers.cursorSeq}, ${message.seq})` })
+        .where(
+          and(
+            eq(schema.channelMembers.channelId, channel.id),
+            eq(schema.channelMembers.userId, user.id),
+          ),
+        );
+    } else if (!channel.isPrivate) {
+      await db
+        .insert(schema.channelMembers)
+        .values({ channelId: channel.id, userId: user.id, role: "member", cursorSeq: message.seq })
+        .onConflictDoNothing();
+      announceMembers(channel.id);
+    }
+
+    await announceMessage({ channelId: channel.id, messageId: message.id, mentionedUserIds });
 
     const dispatched: Array<{ agentId: string; runId: string; queued: boolean; reason?: string }> =
       [];

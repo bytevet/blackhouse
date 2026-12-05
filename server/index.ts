@@ -26,6 +26,8 @@ import credentialsRoutes from "./api/credentials.js";
 import sidecarDistRoutes from "./api/sidecar-dist.js";
 import { createTerminalRoute } from "./ws/terminal.js";
 import { adminInvites, publicInvites } from "./api/invites.js";
+import dmsRoutes from "./api/dms.js";
+import searchRoutes from "./api/search.js";
 import { createBrowserWsRoute } from "./ws/browser.js";
 import { createIdeProxy } from "./proxy/ide.js";
 
@@ -74,6 +76,8 @@ const routes = app
   .route("/api/settings/credentials", credentialsRoutes)
   .route("/api/settings/invites", adminInvites)
   .route("/api/invites", publicInvites)
+  .route("/api/dms", dmsRoutes)
+  .route("/api/search", searchRoutes)
   .route("/.well-known/blackhouse", sidecarDistRoutes);
 
 // WebSocket terminal

@@ -51,8 +51,10 @@ export async function channelAccess(
   }
 
   // Admins keep the override they have everywhere else; a private room they
-  // cannot see is a room they cannot administer.
-  const canRead = !channel.isPrivate || isMember || isAdmin(user);
+  // cannot see is a room they cannot administer. Not DMs, though: a direct
+  // message is a conversation between its participants, not a room anyone
+  // administers.
+  const canRead = !channel.isPrivate || isMember || (isAdmin(user) && channel.kind !== "dm");
   return { canRead, agentIds, isMember, isOwner };
 }
 
@@ -95,9 +97,9 @@ export function channelViewer(
  * channel list and the SSE topic filter, and anything else that lists rooms.
  */
 export function readableChannelsWhere(user: Viewer): SQL | undefined {
-  if (isAdmin(user)) return undefined;
   return or(
-    eq(schema.channels.isPrivate, false),
+    // Admins read every channel — but never someone else's DM.
+    isAdmin(user) ? eq(schema.channels.kind, "channel") : eq(schema.channels.isPrivate, false),
     exists(
       db
         .select({ one: sql`1` })
@@ -120,13 +122,19 @@ export function readableChannelsWhere(user: Viewer): SQL | undefined {
 export async function readableChannelIds(ids: string[], user: Viewer): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
   const rows = await db
-    .select({ id: schema.channels.id, isPrivate: schema.channels.isPrivate })
+    .select({
+      id: schema.channels.id,
+      isPrivate: schema.channels.isPrivate,
+      kind: schema.channels.kind,
+    })
     .from(schema.channels)
     .where(inArray(schema.channels.id, ids));
-  if (isAdmin(user)) return new Set(rows.map((r) => r.id));
 
-  const allowed = new Set(rows.filter((r) => !r.isPrivate).map((r) => r.id));
-  const privateIds = rows.filter((r) => r.isPrivate).map((r) => r.id);
+  // Public rooms for everyone; private channels for admins too; DMs and
+  // other private rooms only through membership.
+  const open = (r: (typeof rows)[number]) => !r.isPrivate || (isAdmin(user) && r.kind !== "dm");
+  const allowed = new Set(rows.filter(open).map((r) => r.id));
+  const privateIds = rows.filter((r) => !open(r)).map((r) => r.id);
   if (privateIds.length > 0) {
     const mine = await db
       .select({ channelId: schema.channelMembers.channelId })

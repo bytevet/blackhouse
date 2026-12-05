@@ -2,6 +2,7 @@ import { and, eq, lt } from "drizzle-orm";
 import { db } from "../db/index.js";
 import * as schema from "../db/schema.js";
 import { streamBus } from "../lib/stream-bus.js";
+import { announceMessage } from "../lib/message-events.js";
 import { routeMention } from "../api/channels.js";
 
 type AgentRow = typeof schema.agents.$inferSelect;
@@ -93,11 +94,7 @@ export async function createDispatch(input: {
     .set({ metadata: { dispatchId: dispatch.id, autoApproved: autoApprove } })
     .where(eq(schema.messages.id, card.id));
 
-  streamBus.emit(`channel:${channel.id}`, {
-    type: "message.created",
-    channelId: channel.id,
-    messageId: card.id,
-  });
+  await announceMessage({ channelId: channel.id, messageId: card.id });
 
   if (!autoApprove) {
     return {
