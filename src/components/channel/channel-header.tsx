@@ -1,7 +1,10 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Alert02Icon,
+  Archive01Icon,
+  Delete02Icon,
   FlashIcon,
   Logout01Icon,
   Menu01Icon,
@@ -23,9 +26,17 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toneClasses } from "@/lib/agent-status";
 import { cn } from "@/lib/utils";
+import type { ChannelViewer } from "./channel-api";
 import type { ChannelView } from "./types";
+
+/** What the overflow menu can ask the page to open. Each is gated on `viewer.canManage`. */
+export type ChannelManageAction = "edit" | "archive" | "unarchive" | "delete";
+
+/** `App.tsx` redirects `/channels` here; the server refuses to rename, archive or delete it. */
+export const PROTECTED_CHANNEL = "general";
 
 /**
  * `#slug`, who is in it, what it is about, and the controls that change the
@@ -41,9 +52,11 @@ export function ChannelHeader({
   live = true,
   onToggleAutoApprove,
   onManageMembers,
-  onEditChannel,
+  onManage,
   onLeaveChannel,
   onOpenSidebar,
+  viewer = null,
+  isArchived = false,
 }: {
   channel: ChannelView;
   /** State of the multiplexed SSE connection. A transcript that has silently
@@ -53,11 +66,16 @@ export function ChannelHeader({
   onToggleAutoApprove: (next: boolean) => void;
   /** Opens the members dialog — from the count, and from the overflow menu. */
   onManageMembers: () => void;
-  onEditChannel?: () => void;
+  /** Rename, archive, delete — only offered when `viewer.canManage`. */
+  onManage?: (action: ChannelManageAction) => void;
   onLeaveChannel?: () => void;
   /** Present only on narrow viewports, where the sidebar is a drawer. */
   onOpenSidebar?: () => void;
+  /** The server's flags for this user. Null while loading: nothing manageable is offered. */
+  viewer?: ChannelViewer | null;
+  isArchived?: boolean;
 }) {
+  const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmYolo, setConfirmYolo] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -131,6 +149,15 @@ export function ChannelHeader({
         </Badge>
       )}
 
+      {isArchived && (
+        // Hidden on phones, where the header is tight and the banner above the
+        // composer already says it.
+        <Badge variant="outline" className={cn("hidden sm:inline-flex", toneClasses.neutral.soft)}>
+          <HugeiconsIcon icon={Archive01Icon} />
+          {t("channelManage.archivedBadge")}
+        </Badge>
+      )}
+
       {channel.autoApproveDispatch && (
         <Badge
           variant="outline"
@@ -162,9 +189,11 @@ export function ChannelHeader({
               if (next) setConfirmYolo(true);
               else onToggleAutoApprove(false);
             }}
-            onEditChannel={() => {
+            viewer={viewer}
+            isArchived={isArchived}
+            onManage={(action) => {
               setMenuOpen(false);
-              onEditChannel?.();
+              onManage?.(action);
             }}
             onLeaveChannel={() => {
               setMenuOpen(false);
@@ -237,17 +266,39 @@ function ChannelMenu({
   channel,
   onToggleAutoApprove,
   onManageMembers,
-  onEditChannel,
+  onManage,
   onLeaveChannel,
+  viewer,
+  isArchived,
 }: {
   channel: ChannelView;
   onToggleAutoApprove: (next: boolean) => void;
   /** Opens the members dialog — from the count, and from the overflow menu. */
   onManageMembers: () => void;
-  onEditChannel: () => void;
+  onManage: (action: ChannelManageAction) => void;
   onLeaveChannel: () => void;
+  viewer: ChannelViewer | null;
+  isArchived: boolean;
 }) {
+  const { t } = useTranslation();
   const on = channel.autoApproveDispatch;
+  const canManage = viewer?.canManage ?? false;
+  const permanent = channel.slug === PROTECTED_CHANNEL;
+  // Turning the gate back on is open to anyone (it restores the safe state);
+  // removing it takes the owner or an admin, as the server enforces.
+  const switchLocked = !on && !canManage;
+  const autoApproveSwitch = (
+    <Switch
+      size="sm"
+      className="mt-1"
+      checked={on}
+      disabled={switchLocked}
+      onCheckedChange={(checked) => onToggleAutoApprove(checked)}
+      // The visible title is to the left; this is the switch's own
+      // accessible name.
+      aria-label="Auto-approve dispatches"
+    />
+  );
 
   return (
     <div>
@@ -288,15 +339,22 @@ function ChannelMenu({
               </div>
             )}
           </div>
-          <Switch
-            size="sm"
-            className="mt-1"
-            checked={on}
-            onCheckedChange={(checked) => onToggleAutoApprove(checked)}
-            // The visible title is to the left; this is the switch's own
-            // accessible name.
-            aria-label="Auto-approve dispatches"
-          />
+          {switchLocked ? (
+            // A disabled control swallows pointer events, so the tooltip hangs
+            // off a focusable wrapper rather than the switch itself.
+            <Tooltip>
+              <TooltipTrigger
+                render={<span tabIndex={0} className="mt-1 inline-flex rounded-full" />}
+              >
+                {autoApproveSwitch}
+              </TooltipTrigger>
+              <TooltipContent className="max-w-xs">
+                {t("channelManage.autoApproveLocked")}
+              </TooltipContent>
+            </Tooltip>
+          ) : (
+            autoApproveSwitch
+          )}
         </div>
       </div>
 
@@ -306,13 +364,28 @@ function ChannelMenu({
         <MenuItem icon={UserGroupIcon} onClick={onManageMembers}>
           Members
         </MenuItem>
-        <MenuItem icon={PencilEdit02Icon} onClick={onEditChannel}>
-          Edit channel &amp; repo
-        </MenuItem>
+        {canManage && (
+          <MenuItem icon={PencilEdit02Icon} onClick={() => onManage("edit")}>
+            {t("channelManage.editMenu")}
+          </MenuItem>
+        )}
+        {canManage && !permanent && (
+          <MenuItem
+            icon={Archive01Icon}
+            onClick={() => onManage(isArchived ? "unarchive" : "archive")}
+          >
+            {isArchived ? t("channelManage.unarchiveMenu") : t("channelManage.archiveMenu")}
+          </MenuItem>
+        )}
         <MenuItem icon={Notification01Icon}>Notification preferences</MenuItem>
         <MenuItem icon={Logout01Icon} danger onClick={onLeaveChannel}>
           Leave channel
         </MenuItem>
+        {canManage && !permanent && (
+          <MenuItem icon={Delete02Icon} danger onClick={() => onManage("delete")}>
+            {t("channelManage.deleteMenu")}
+          </MenuItem>
+        )}
       </div>
     </div>
   );

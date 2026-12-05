@@ -52,7 +52,20 @@ export function fetchChannels(signal?: AbortSignal): Promise<ChannelRow[]> {
   return request<ChannelRow[]>("/api/channels", { signal });
 }
 
-export type ChannelDetail = ChannelRow & { members: ChannelMemberRow[] };
+/** `viewer` on `GET /api/channels/:key` — what the signed-in user may do here. */
+export interface ChannelViewer {
+  isMember: boolean;
+  /** Owner or admin: rename, archive, delete, member roles, enabling auto-approve. */
+  canManage: boolean;
+  canAddMembers: boolean;
+}
+
+export type ChannelDetail = ChannelRow & {
+  members: ChannelMemberRow[];
+  isArchived?: boolean;
+  /** Absent only in the optimistic copy written after a toggle, before the refetch. */
+  viewer?: ChannelViewer;
+};
 
 export function fetchChannel(key: string, signal?: AbortSignal): Promise<ChannelDetail> {
   return request<ChannelDetail>(`/api/channels/${encodeURIComponent(key)}`, { signal });
@@ -67,6 +80,39 @@ export interface CreateChannelInput {
 
 export function createChannel(input: CreateChannelInput): Promise<ChannelRow> {
   return request<ChannelRow>("/api/channels", { method: "POST", ...json(input) });
+}
+
+/** Rename, re-slug or re-topic. Owner or admin; `#general` cannot be re-slugged (409). */
+export function updateChannel(
+  key: string,
+  input: { name?: string; slug?: string; topic?: string | null },
+): Promise<ChannelRow & { isArchived?: boolean }> {
+  return request(`/api/channels/${encodeURIComponent(key)}`, { method: "PATCH", ...json(input) });
+}
+
+export function archiveChannel(key: string, archived: boolean): Promise<ChannelRow> {
+  return request<ChannelRow>(
+    `/api/channels/${encodeURIComponent(key)}/${archived ? "archive" : "unarchive"}`,
+    { method: "POST", ...json({}) },
+  );
+}
+
+export function deleteChannel(key: string): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(`/api/channels/${encodeURIComponent(key)}`, {
+    method: "DELETE",
+  });
+}
+
+/** Promote or demote a human member. Owner or admin. */
+export function setChannelMemberRole(
+  key: string,
+  memberId: string,
+  role: "owner" | "member",
+): Promise<unknown> {
+  return request(
+    `/api/channels/${encodeURIComponent(key)}/members/${encodeURIComponent(memberId)}`,
+    { method: "PATCH", ...json({ role }) },
+  );
 }
 
 // --- Members ---------------------------------------------------------------

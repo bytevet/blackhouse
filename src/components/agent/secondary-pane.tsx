@@ -6,6 +6,7 @@ import type { AgentBlueprint, AgentDetail, EffectiveEgress } from "./agent-data"
 import type { SecondaryTab } from "./agent-view-bar";
 import { AgentSettingsPane } from "./agent-settings-pane";
 import { ArtifactsPane } from "./artifacts-pane";
+import { NoAgentAccess } from "./no-access";
 
 /**
  * Everything that is not the terminal: the IDE, the headless browser, the
@@ -27,7 +28,10 @@ export interface SecondaryPaneProps {
   egress: EffectiveEgress | null;
   /** Split mode: no outer inset, no rounded frame. */
   compact?: boolean;
-  onDestroy: () => void;
+  /** `viewer.canAttach`. The IDE and browser are the terminal's peers, with its gate. */
+  canAttach?: boolean;
+  /** Absent for non-admins: destroying an agent is admin-only. */
+  onDestroy?: () => void;
   /** One-shot URL for the embedded browser — see `BrowserViewer`. */
   navigateTo?: string | null;
   onNavigated?: () => void;
@@ -82,10 +86,18 @@ export function SecondaryPane({
   blueprint,
   egress,
   compact = false,
+  canAttach = true,
   onDestroy,
   navigateTo,
   onNavigated,
 }: SecondaryPaneProps) {
+  if (!canAttach && (tab === "ide" || tab === "browser")) {
+    return (
+      <Frame compact={compact}>
+        <NoAgentAccess handle={agent.handle} />
+      </Frame>
+    );
+  }
   switch (tab) {
     case "ide":
       if (blueprint && !blueprint.enableIde) return <ServiceOff compact={compact} service="IDE" />;

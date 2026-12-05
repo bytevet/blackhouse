@@ -8,6 +8,7 @@ import type { UserView } from "@/components/channel/types";
 import { WorkspaceProvider, useWorkspace } from "@/components/workspace/workspace-context";
 import { useSidebarCollapsed } from "@/components/workspace/use-sidebar-collapsed";
 import { useSession } from "@/lib/auth-client";
+import { useIsAdmin } from "@/lib/use-role";
 
 /**
  * The one shell every room renders inside.
@@ -40,6 +41,7 @@ function Shell() {
   const narrow = useMediaQuery("(max-width: 900px)");
   const { data: session } = useSession();
   const workspace = useWorkspace();
+  const isAdmin = useIsAdmin();
 
   const { slug } = useParams();
   const agentMatch = useMatch("/agents/:agentId");
@@ -79,6 +81,7 @@ function Shell() {
       // matter. On a phone it is already a drawer, and a 60px strip over the
       // transcript would be a third state with no benefit.
       collapsed={!narrow && collapsed}
+      canCreateAgent={isAdmin}
       onToggleCollapsed={narrow ? undefined : () => setCollapsed((c) => !c)}
       onCreateChannel={() => {
         setDrawerOpen(false);

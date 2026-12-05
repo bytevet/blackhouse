@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { useTranslation } from "react-i18next";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Alert02Icon, PlayCircleIcon } from "@hugeicons/core-free-icons";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert02Icon, Login01Icon, PlayCircleIcon } from "@hugeicons/core-free-icons";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { ApiError } from "@/lib/api";
 import {
@@ -11,6 +13,7 @@ import {
   fetchAgentBlueprint,
   fetchEffectiveEgress,
   fetchRuntimes,
+  restartAgent as restartAgentRequest,
   startAgent as startAgentRequest,
   stopAgent as stopAgentRequest,
   type AgentBlueprint,
@@ -28,6 +31,7 @@ import { usePersistedLeftPct, useSplitAvailable } from "@/components/agent/use-s
 import { useResource } from "@/hooks/use-resource";
 import { toneClasses, type StatusTone } from "@/lib/agent-status";
 import { cn } from "@/lib/utils";
+import { getPreset } from "@server/agents/cli-presets";
 
 /**
  * One agent — inspect and drive it.
@@ -47,8 +51,11 @@ import { cn } from "@/lib/utils";
  * `leftPct` lifted into localStorage per agent.
  */
 
-/** Which confirmation is open. All three of these destroy something live. */
-type PendingAction = "stop" | "restart" | "destroy" | null;
+/**
+ * Which confirmation is open. Stop, restart and destroy end something live;
+ * sign-in replaces the agent with its CLI's login flow until a normal start.
+ */
+type PendingAction = "stop" | "restart" | "destroy" | "signin" | null;
 
 const POLL_INTERVAL_MS = 5000;
 
@@ -69,6 +76,7 @@ export function AgentPane() {
 function AgentPaneView() {
   const { agentId } = useParams<{ agentId: string }>();
   const navigate = useNavigate();
+  const { t } = useTranslation();
 
   const [agent, setAgent] = useState<AgentDetail | null>(null);
   const [runtimes, setRuntimes] = useState<RuntimeAvailability | null>(null);
@@ -160,7 +168,8 @@ function AgentPaneView() {
     setActionError(null);
     try {
       const next = await action();
-      if (next) setAgent(next);
+      // Lifecycle responses carry no `viewer`; the user's rights did not change.
+      if (next) setAgent((prev) => ({ ...next, viewer: next.viewer ?? prev?.viewer }));
       return true;
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Action failed");
@@ -183,9 +192,17 @@ function AgentPaneView() {
       return;
     }
     if (pending === "restart") {
+      const ok = await runAction(() => restartAgentRequest(agentId));
+      if (ok) setPending(null);
+      return;
+    }
+    if (pending === "signin") {
+      // A running container returns early from a start, so a live agent is
+      // stopped first; the login flow needs a fresh boot either way.
+      const running = agent?.status === "running";
       const ok = await runAction(async () => {
-        await stopAgentRequest(agentId);
-        return startAgentRequest(agentId);
+        if (running) await stopAgentRequest(agentId);
+        return startAgentRequest(agentId, { mode: "login" });
       });
       if (ok) setPending(null);
       return;
@@ -199,7 +216,7 @@ function AgentPaneView() {
       // agent drops you back into the workspace rather than a list of one fewer.
       navigate("/channels", { replace: true });
     }
-  }, [agentId, pending, runAction, navigate]);
+  }, [agentId, pending, runAction, navigate, agent?.status]);
 
   /**
    * Split on: the terminal takes the left pane, and whatever the user was
@@ -257,12 +274,18 @@ function AgentPaneView() {
 
   const blueprint = blueprintResource.data;
   const egress = egressResource.data;
+  // Absent only on a response from before the flags existed; the server still
+  // refuses the socket, so defaulting open costs nothing but an error state.
+  const canAttach = agent.viewer?.canAttach ?? true;
+  const canManage = agent.viewer?.canManage ?? false;
+  const cliName = blueprint ? getPreset(blueprint.cli).displayName : null;
   const terminal = (
     <TerminalPane
       agent={agent}
       blueprint={blueprint}
       compact={effectiveSplit}
-      onStopClick={() => setPending("stop")}
+      canAttach={canAttach}
+      onStopClick={canManage ? () => setPending("stop") : undefined}
       onLinkClick={handleTerminalLink}
     />
   );
@@ -276,7 +299,8 @@ function AgentPaneView() {
       blueprint={blueprint}
       egress={egress}
       compact={effectiveSplit}
-      onDestroy={() => setPending("destroy")}
+      canAttach={canAttach}
+      onDestroy={canManage ? () => setPending("destroy") : undefined}
       navigateTo={navigateTo}
       onNavigated={() => setNavigateTo(null)}
     />
@@ -290,12 +314,36 @@ function AgentPaneView() {
         runtimes={runtimes}
         egress={egress}
         busy={actionBusy}
+        canManage={canManage}
         onStart={handleStart}
         onRestart={() => setPending("restart")}
         onStop={() => setPending("stop")}
+        onSignIn={() => setPending("signin")}
       />
 
-      <StartupNotice agent={agent} />
+      {agent.loginMode && (
+        <Alert role="status" className={cn("mx-5 mb-3 w-auto flex-none", toneClasses.warning.soft)}>
+          <HugeiconsIcon icon={Login01Icon} aria-hidden="true" />
+          <AlertTitle>{t("agentLifecycle.loginNoticeTitle")}</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-2 text-current">
+            <span className="min-w-0 flex-[1_1_280px]">
+              {t("agentLifecycle.loginNoticeBody", { cli: cliName ?? t("agentLifecycle.theCli") })}
+            </span>
+            {canManage && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={actionBusy}
+                onClick={() => setPending("restart")}
+              >
+                {t("agentLifecycle.restartNormally")}
+              </Button>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+
+      <StartupNotice agent={agent} canManage={canManage} />
 
       {actionError && (
         <Alert variant="destructive" className="mx-5 mb-3 w-auto flex-none">
@@ -366,6 +414,26 @@ function AgentPaneView() {
       />
 
       <ConfirmDialog
+        open={pending === "signin"}
+        onClose={() => setPending(null)}
+        onConfirm={() => void confirmPending()}
+        busy={actionBusy}
+        title={t("agentLifecycle.signInTitle", { handle: agent.handle })}
+        description={t("agentLifecycle.signInBody", {
+          cli: cliName ?? t("agentLifecycle.theCli"),
+        })}
+        consequence={
+          <>
+            {agent.status === "running" && <>{t("agentLifecycle.signInStopsFirst")} </>}
+            {t("agentLifecycle.signInHeld")}
+          </>
+        }
+        tone="warning"
+        confirmLabel={t("agentLifecycle.signInConfirm")}
+        cancelLabel={t("common.cancel")}
+      />
+
+      <ConfirmDialog
         open={pending === "destroy"}
         onClose={() => setPending(null)}
         onConfirm={() => void confirmPending()}
@@ -417,7 +485,7 @@ function PaneShell({ children }: { children: React.ReactNode }) {
  * Deliberately not a spinner and deliberately not an alert: nothing is in
  * flight (so `role="status"`), and nothing has gone wrong yet.
  */
-function StartupNotice({ agent }: { agent: AgentDetail }) {
+function StartupNotice({ agent, canManage }: { agent: AgentDetail; canManage: boolean }) {
   const awaitingStart = isAwaitingStart(agent);
   const missingImage = isMissingImage(agent);
   if (!awaitingStart && !missingImage) return null;
@@ -435,7 +503,9 @@ function StartupNotice({ agent }: { agent: AgentDetail }) {
           <span>
             <strong>Not started yet.</strong> Creating an agent registers it; it does not launch a
             container. This one has no container, no terminal output and no logs, and it will stay
-            that way until you press Start in the header above — it is parked, not booting.
+            that way until{" "}
+            {canManage ? "you press Start in the header above" : "an admin starts it"} — it is
+            parked, not booting.
           </span>
         )}
         {missingImage && (
@@ -443,10 +513,16 @@ function StartupNotice({ agent }: { agent: AgentDetail }) {
             <strong>No image for this agent.</strong> Its blueprint had no built image when the
             agent was created, so Start is likely to fail with a Docker error unless the blueprint
             has been built since.{" "}
-            <Link to="/settings/blueprints" className="font-semibold text-current underline">
-              Build the image in Settings → Blueprints
-            </Link>
-            , then start the agent.
+            {canManage ? (
+              <>
+                <Link to="/settings/blueprints" className="font-semibold text-current underline">
+                  Build the image in Settings → Blueprints
+                </Link>
+                , then start the agent.
+              </>
+            ) : (
+              "An admin needs to build it and start the agent."
+            )}
           </span>
         )}
       </AlertDescription>

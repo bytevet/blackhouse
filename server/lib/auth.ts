@@ -12,9 +12,14 @@ const pendingInviteByEmail = new Map<string, string>();
 
 /** A username nobody has, derived from a GitHub login. */
 async function freeUsername(base: string): Promise<string> {
-  const clean = base.toLowerCase().replace(/[^a-z0-9_-]/g, "") || "user";
+  // GitHub logins may contain `-`, which Better Auth's username() plugin rejects.
+  const clean =
+    base
+      .toLowerCase()
+      .replace(/-/g, "_")
+      .replace(/[^a-z0-9_]/g, "") || "user";
   for (let i = 0; i < 20; i++) {
-    const candidate = i === 0 ? clean : `${clean}-${Math.random().toString(16).slice(2, 6)}`;
+    const candidate = i === 0 ? clean : `${clean}_${Math.random().toString(16).slice(2, 6)}`;
     const [taken] = await db
       .select({ id: schema.user.id })
       .from(schema.user)
@@ -22,7 +27,7 @@ async function freeUsername(base: string): Promise<string> {
       .limit(1);
     if (!taken) return candidate;
   }
-  return `${clean}-${Date.now().toString(36)}`;
+  return `${clean}_${Date.now().toString(36)}`;
 }
 
 export const auth = betterAuth({
@@ -40,7 +45,11 @@ export const auth = betterAuth({
     github: {
       clientId: process.env.GITHUB_CLIENT_ID!,
       clientSecret: process.env.GITHUB_CLIENT_SECRET!,
-      mapProfileToUser: (profile) => ({ username: String(profile.login ?? "").toLowerCase() }),
+      mapProfileToUser: (profile) => ({
+        username: String(profile.login ?? "")
+          .toLowerCase()
+          .replace(/-/g, "_"),
+      }),
     },
   },
   databaseHooks: {

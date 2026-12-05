@@ -25,7 +25,22 @@ type Jsonify<T> = T extends Date ? string : T;
  */
 export type AgentDetail = {
   [K in keyof Omit<Agent, "agentToken">]: Jsonify<Agent[K]>;
+} & {
+  /**
+   * What the signed-in user may do with this agent, decided by the server.
+   * Only `GET /api/agents/:id` carries it; lifecycle responses do not, so a
+   * caller merging one of those must keep the previous value.
+   */
+  viewer?: AgentViewer;
 };
+
+/** `viewer` on `GET /api/agents/:id`. The client renders from it, never re-derives it. */
+export interface AgentViewer {
+  /** May open the terminal, browser and IDE: shares a channel with the agent, or is an admin. */
+  canAttach: boolean;
+  /** May start, stop, restart and destroy it: admins only. */
+  canManage: boolean;
+}
 
 /** Shape of `GET /api/agents/runtimes` (`RuntimeAvailability` on the server). */
 export interface RuntimeAvailability {
@@ -54,9 +69,28 @@ export async function fetchRuntimes(signal?: AbortSignal): Promise<RuntimeAvaila
   );
 }
 
-export async function startAgent(agentId: string): Promise<AgentDetail> {
+/**
+ * `mode: "login"` boots the CLI's own sign-in flow in the terminal instead of
+ * the agent. Runs are not delivered until a normal start (or restart).
+ */
+export async function startAgent(
+  agentId: string,
+  options: { mode?: "login" } = {},
+): Promise<AgentDetail> {
   return unwrap<AgentDetail>(
     await fetch(`/api/agents/${encodeURIComponent(agentId)}/start`, {
+      method: "POST",
+      credentials: "include",
+      headers: json,
+      body: JSON.stringify(options.mode ? { mode: options.mode } : {}),
+    }),
+  );
+}
+
+/** Stop then start, as one server-side call. Always a normal start — it ends login mode. */
+export async function restartAgent(agentId: string): Promise<AgentDetail> {
+  return unwrap<AgentDetail>(
+    await fetch(`/api/agents/${encodeURIComponent(agentId)}/restart`, {
       method: "POST",
       credentials: "include",
       headers: json,

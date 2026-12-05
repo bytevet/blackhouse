@@ -57,7 +57,8 @@ export interface AgentSettingsPaneProps {
    */
   egress: EffectiveEgress | null;
   compact?: boolean;
-  onDestroy: () => void;
+  /** Absent for non-admins, and the destroy section with it. */
+  onDestroy?: () => void;
 }
 
 const EGRESS_OPTIONS: ReadonlyArray<{ value: EgressPolicy; label: string }> = [
@@ -301,23 +302,25 @@ export function AgentSettingsPane({
           </Button>
         </div>
 
-        <div
-          className={cn(
-            "flex flex-wrap items-center gap-3.5 rounded-2xl border px-4 py-3",
-            toneClasses.danger.soft,
-          )}
-        >
-          <div className="min-w-60 flex-1">
-            <div className="text-sm font-semibold">Destroy agent</div>
-            <div className="mt-0.5 text-xs text-muted-foreground">
-              Deletes the sandbox, its workspace and its state volume permanently. Artifacts already
-              posted to channels are kept.
+        {onDestroy && (
+          <div
+            className={cn(
+              "flex flex-wrap items-center gap-3.5 rounded-2xl border px-4 py-3",
+              toneClasses.danger.soft,
+            )}
+          >
+            <div className="min-w-60 flex-1">
+              <div className="text-sm font-semibold">Destroy agent</div>
+              <div className="mt-0.5 text-xs text-muted-foreground">
+                Deletes the sandbox, its workspace and its state volume permanently. Artifacts
+                already posted to channels are kept.
+              </div>
             </div>
+            <Button variant="destructive" size="sm" onClick={onDestroy}>
+              Destroy…
+            </Button>
           </div>
-          <Button variant="destructive" size="sm" onClick={onDestroy}>
-            Destroy…
-          </Button>
-        </div>
+        )}
       </div>
     </div>
   );

@@ -29,7 +29,10 @@ export function Composer({
   mode,
   onModeChange,
   onSend,
+  disabled = false,
 }: {
+  /** Archived rooms are read-only; the server would refuse the post with a 409. */
+  disabled?: boolean;
   channelSlug: string;
   /** Roster of the channel — what the mention listbox offers. */
   agents: AgentView[];
@@ -131,7 +134,12 @@ export function Composer({
             ref={textareaRef}
             value={value}
             rows={1}
-            placeholder={`Message #${channelSlug} — type @ to mention an agent`}
+            disabled={disabled}
+            placeholder={
+              disabled
+                ? `#${channelSlug} is archived — read-only`
+                : `Message #${channelSlug} — type @ to mention an agent`
+            }
             aria-label={`Message #${channelSlug}`}
             role="combobox"
             aria-expanded={open}
@@ -148,7 +156,7 @@ export function Composer({
             onKeyUp={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
             onClick={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
             onKeyDown={handleKeyDown}
-            className="block max-h-40 min-h-11 w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-sm leading-normal text-foreground outline-none placeholder:text-muted-foreground"
+            className="block max-h-40 min-h-11 w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-sm leading-normal text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
           />
 
           <div className="flex flex-wrap items-center gap-2.5 px-3 pt-2 pb-2.5">
@@ -175,7 +183,11 @@ export function Composer({
 
             <div className="ml-auto flex items-center gap-2">
               <span className="hidden text-xs text-muted-foreground sm:inline">⏎ to send</span>
-              <Button size="sm" disabled={!value.trim()} onClick={() => value.trim() && onSend()}>
+              <Button
+                size="sm"
+                disabled={disabled || !value.trim()}
+                onClick={() => !disabled && value.trim() && onSend()}
+              >
                 Send
               </Button>
             </div>

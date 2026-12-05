@@ -133,7 +133,9 @@
       "runtimes": "Sandbox runtimes",
       "egress": "Egress allowlist",
       "members": "Members",
-      "profile": "Profile"
+      "profile": "Profile",
+      "invites": "Invites",
+      "credentials": "Credentials"
     }
   },
   "blueprints": {
@@ -288,7 +290,8 @@
     },
     "remove": "Remove",
     "removeTitle": "Remove this member?",
-    "removeBody": "{{name}} loses access immediately. Agents they created keep running."
+    "removeBody": "{{name}} loses access immediately. Agents they created keep running.",
+    "invitePeople": "Invite people"
   },
   "profile": {
     "title": "Profile",
@@ -359,5 +362,152 @@
     "hoursAgo_other": "{{count}} hours ago",
     "daysAgo_one": "{{count}} day ago",
     "daysAgo_other": "{{count}} days ago"
+  },
+  "agentLifecycle": {
+    "moreActions": "More agent actions",
+    "signIn": "Sign in to CLI…",
+    "signInTitle": "Sign in to the CLI for @{{handle}}?",
+    "signInBody": "The agent boots into {{cli}}'s own login flow instead of the agent. Complete it in the terminal tab. The login is saved to a volume shared by every agent of this kind.",
+    "signInStopsFirst": "The agent is running, so it is stopped first — anything it is part-way through is lost.",
+    "signInHeld": "Channel messages are held and not delivered until the agent is restarted normally.",
+    "signInConfirm": "Start login",
+    "theCli": "the CLI",
+    "loginModeBadge": "login mode",
+    "loginModeTip": "The terminal is running the CLI's own sign-in flow. Channel messages are held until a normal restart.",
+    "loginNoticeTitle": "Signing in to the CLI",
+    "loginNoticeBody": "The terminal is running {{cli}}'s own login, not the agent. Channel messages are held until the agent is restarted normally.",
+    "restartNormally": "Restart normally"
+  },
+  "agentAccess": {
+    "title": "No terminal access",
+    "body": "You don't share a channel with @{{handle}}. Ask a member to add you, or DM it."
+  },
+  "channelManage": {
+    "archivedBadge": "archived",
+    "archivedTitle": "This channel is archived",
+    "archivedBody": "The transcript stays readable, but nobody can post here until it is unarchived.",
+    "autoApproveLocked": "Only the channel owner or an admin can turn auto-approve on. Anyone can turn it off.",
+    "addMembersLocked": "Only members of this private channel can add people to it.",
+    "editMenu": "Rename & edit topic",
+    "archiveMenu": "Archive channel",
+    "unarchiveMenu": "Unarchive",
+    "deleteMenu": "Delete channel",
+    "editTitle": "Edit channel",
+    "editDescription": "Rename the channel or change what it is about. Links to the old name stop working.",
+    "nameLabel": "Name",
+    "nameHelp": "lowercase, no spaces · use - to separate words",
+    "generalPermanent": "#general is the workspace's default room and keeps its name.",
+    "topicLabel": "Topic",
+    "topicPlaceholder": "What this channel is for",
+    "archiveTitle": "Archive #{{slug}}?",
+    "archiveBody": "It leaves the channel list and becomes read-only. Members, agents and the transcript are kept.",
+    "archiveConsequence": "Nobody can post, and mentions here stop reaching agents, until someone unarchives it.",
+    "archiveConfirm": "Archive channel",
+    "unarchiveTitle": "Unarchive #{{slug}}?",
+    "unarchiveBody": "It returns to the channel list and members can post again.",
+    "unarchiveConfirm": "Unarchive",
+    "deleteTitle": "Delete #{{slug}}?",
+    "deleteBody": "This cannot be undone.",
+    "deleteConsequence": "The channel and its whole transcript are deleted for everyone. Agents in it keep running. Archive it instead if you might want it back.",
+    "deleteConfirm": "Delete channel",
+    "workspaceAdmin": "admin",
+    "roleOwner": "owner",
+    "roleMember": "member",
+    "makeOwner": "Make channel owner",
+    "revokeOwner": "Remove owner role",
+    "leave": "Leave channel"
+  },
+  "invite": {
+    "title": "Join Blackhouse",
+    "subtitle": "You've been invited. Pick a username and password to create your account.",
+    "subtitleChecking": "Checking your invite link…",
+    "roleAdmin": "admin",
+    "roleUser": "member",
+    "name": "Your name",
+    "username": "Username",
+    "usernameHelp": "Lowercase letters, digits or _. People @mention you with it.",
+    "password": "Password",
+    "accept": "Create account",
+    "nameRequired": "Your name is required",
+    "usernameInvalid": "2–32 characters: lowercase letters, digits or _",
+    "passwordTooShort": "Use at least 8 characters",
+    "haveAccount": "Already have an account?",
+    "state": {
+      "used": {
+        "title": "This invite has already been used",
+        "body": "Each link creates one account. If that was you, sign in instead; otherwise ask an admin for a new link."
+      },
+      "expired": {
+        "title": "This invite has expired",
+        "body": "Ask the admin who sent it for a new link."
+      },
+      "unknown": {
+        "title": "This invite link isn't valid",
+        "body": "It may have been revoked, or copied incompletely. Ask an admin for a new link."
+      }
+    }
+  },
+  "invites": {
+    "title": "Invites",
+    "description": "Blackhouse is invite-only. Each link creates one account, then stops working.",
+    "create": "Create invite",
+    "createDescription": "Anyone holding the link can create an account with this role until it is used or expires.",
+    "createLink": "Create link",
+    "createdTitle": "Invite link created",
+    "createdDescription": "Send this link to the person you are inviting.",
+    "link": "Invite link",
+    "copy": "Copy link",
+    "copied": "Copied to the clipboard.",
+    "shownOnce": "This link will not be shown again. Only a hash is stored, so if you lose it, revoke it and create another.",
+    "done": "Done",
+    "role": "Role",
+    "expiry": "Expires after",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "adminWarning": "An admin can create and destroy agents, manage credentials and invite others.",
+    "note": "Note",
+    "notePlaceholder": "Who it is for",
+    "noteHelp": "Only admins see this, in the list below.",
+    "noNote": "Untitled invite",
+    "empty": "No invites yet. Create one to bring someone into the workspace.",
+    "failed": "That didn't work",
+    "usedBy": "Used by {{name}} {{when}}",
+    "expiredAgo": "Expired {{when}}",
+    "expiresAt": "Expires {{when}}",
+    "state": {
+      "valid": "valid",
+      "used": "used",
+      "expired": "expired"
+    },
+    "revoke": "Revoke",
+    "revokeTitle": "Revoke this invite?",
+    "revokeBody": "The link stops working immediately. Nobody has used it yet, so no account is affected."
+  },
+  "credentials": {
+    "title": "Credentials",
+    "description": "How agents authenticate to their model provider, per CLI.",
+    "warningTitle": "Agents can read their own credentials",
+    "warningBody": "Anyone who can reach an agent — in a channel, a DM or its terminal — can ask it to print its key or login token. Only use credentials you are OK sharing with every member of this workspace.",
+    "modeKeyTitle": "API key",
+    "modeKeyBody": "Set a key below. It is encrypted at rest and injected into every agent of that CLI as an environment variable when the agent starts.",
+    "modeLoginTitle": "Sign in to CLI",
+    "modeLoginBody": "Or use a subscription: open any agent of that kind and choose “Sign in to CLI” from its menu. The login is shared by all agents of that kind. A key set here takes precedence.",
+    "failed": "Could not load credentials",
+    "set": "set",
+    "notSet": "not set",
+    "setDetail": "Key ending in {{last4}} · updated {{when}}",
+    "notSetDetail": "No API key. Agents of this kind need a CLI login to work.",
+    "setLabel": "API key",
+    "replaceLabel": "Replace API key",
+    "keyPlaceholder": "Paste a key",
+    "save": "Save key",
+    "replace": "Replace",
+    "remove": "Remove",
+    "tooShort": "That is too short to be an API key.",
+    "envHelp": "Write-only — it is never shown again. Agents receive it as {{env}}.",
+    "savedRestart": "Saved. Running agents keep the old value until they are restarted.",
+    "removeTitle": "Remove the {{cli}} API key?",
+    "removeBody": "New agents of this kind start without a key.",
+    "removeConsequence": "Running agents keep the key in their environment until restarted. After that they need a CLI login to work."
   }
 }

@@ -3,6 +3,7 @@ import { TerminalPanel } from "@/components/terminal";
 import { toneClasses } from "@/lib/agent-status";
 import { cn } from "@/lib/utils";
 import type { AgentBlueprint, AgentDetail } from "./agent-data";
+import { NoAgentAccess } from "./no-access";
 
 /**
  * The terminal, in its window chrome.
@@ -26,8 +27,13 @@ export interface TerminalPaneProps {
   blueprint: AgentBlueprint | null;
   /** Split mode: drop the chrome and the frame inset. */
   compact?: boolean;
-  /** The red light is a real stop — it routes to the same confirmation. */
-  onStopClick: () => void;
+  /**
+   * The red light is a real stop — it routes to the same confirmation. Absent
+   * for non-admins, who cannot stop an agent; the light is then decoration.
+   */
+  onStopClick?: () => void;
+  /** `viewer.canAttach`. False renders an explanation instead of a socket that would be refused. */
+  canAttach?: boolean;
   /**
    * A URL was clicked in the terminal output. Provided so it opens in the
    * agent's own headless browser rather than in a new tab of the operator's —
@@ -46,6 +52,7 @@ export function TerminalPane({
   blueprint,
   compact = false,
   onStopClick,
+  canAttach = true,
   onLinkClick,
 }: TerminalPaneProps) {
   const frameRef = useRef<HTMLDivElement>(null);
@@ -78,13 +85,20 @@ export function TerminalPane({
         {!compact && (
           <div className="flex flex-none items-center gap-2.5 border-b bg-card px-3.5 py-2">
             <div className="flex gap-1.5">
-              <button
-                type="button"
-                onClick={onStopClick}
-                aria-label="Stop agent"
-                title="Stop · ends the terminal session"
-                className={cn(lightClass, toneClasses.danger.dot)}
-              />
+              {onStopClick ? (
+                <button
+                  type="button"
+                  onClick={onStopClick}
+                  aria-label="Stop agent"
+                  title="Stop · ends the terminal session"
+                  className={cn(lightClass, toneClasses.danger.dot)}
+                />
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className={cn(lightClass, toneClasses.danger.dot, "cursor-default opacity-30")}
+                />
+              )}
               <span
                 aria-hidden="true"
                 title="Minimize — unavailable"
@@ -123,7 +137,11 @@ export function TerminalPane({
 
         <div className="min-h-0 flex-1">
           {/* Contract after the viewer port: `agentId` + `status`. */}
-          <TerminalPanel agentId={agent.id} status={agent.status} onLinkClick={onLinkClick} />
+          {canAttach ? (
+            <TerminalPanel agentId={agent.id} status={agent.status} onLinkClick={onLinkClick} />
+          ) : (
+            <NoAgentAccess handle={agent.handle} />
+          )}
         </div>
       </div>
     </div>

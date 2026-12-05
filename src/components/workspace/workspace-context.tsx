@@ -135,6 +135,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   // `reload` is defined below; the handler reaches it through a ref so that
   // adding a subscriber never rebuilds the connection.
   const reloadRef = useRef<() => void>(() => {});
+  const reloadChannelsRef = useRef<() => void>(() => {});
 
   const onEvent = useCallback((event: ChannelStreamEvent) => {
     // The roster is this module's state, so it is updated here rather than
@@ -172,6 +173,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
       case "agent.removed":
         setAgents((prev) => prev.filter((agent) => agent.id !== event.agentId));
+        break;
+
+      case "channel.updated":
+        // A rename or an archive. The frame carries only an id, and an archive
+        // must drop the row (the list excludes archived rooms), so refetch.
+        reloadChannelsRef.current();
+        break;
+
+      case "channel.deleted":
+        setChannelRows((prev) => prev.filter((row) => row.id !== event.channelId));
         break;
     }
 
@@ -215,6 +226,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     reloadAgents();
   }, [reloadChannels, reloadAgents]);
   reloadRef.current = reloadAgents;
+  reloadChannelsRef.current = reloadChannels;
 
   const channels = useMemo(() => channelRows.map((row) => mapChannel(row)), [channelRows]);
 

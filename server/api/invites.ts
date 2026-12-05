@@ -90,7 +90,8 @@ const acceptSchema = z.object({
     .toLowerCase()
     .min(2)
     .max(32)
-    .regex(/^[a-z0-9][a-z0-9_-]*$/, "Username must be lowercase letters, digits, - or _"),
+    // Better Auth's username() plugin allows letters, digits, `_` and `.`; no `-`.
+    .regex(/^[a-z0-9][a-z0-9_]*$/, "Username must be lowercase letters, digits or _"),
   password: z.string().min(8).max(200),
   email: z.string().email().optional(),
 });

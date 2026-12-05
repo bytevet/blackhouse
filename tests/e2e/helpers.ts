@@ -29,9 +29,28 @@ export function composer(page: Page) {
  * storage state already carries a live session.
  */
 export async function signInAsAdmin(page: Page) {
-  const username = process.env.E2E_ADMIN_USERNAME ?? "admin";
-  const password = process.env.E2E_ADMIN_PASSWORD ?? "test1234";
+  await signInAs(
+    page,
+    process.env.E2E_ADMIN_USERNAME ?? "admin",
+    process.env.E2E_ADMIN_PASSWORD ?? "test1234",
+  );
+}
 
+/**
+ * The seeded non-admin (`BLACKHOUSE_SEED_TEST_USER=1` creates `user` /
+ * `test1234`). Use it from a context with no admin storage state —
+ * `test.use({ storageState: { cookies: [], origins: [] } })` — or the cached
+ * admin session short-circuits the sign-in.
+ */
+export async function signInAsUser(page: Page) {
+  await signInAs(
+    page,
+    process.env.E2E_USER_USERNAME ?? "user",
+    process.env.E2E_USER_PASSWORD ?? "test1234",
+  );
+}
+
+export async function signInAs(page: Page, username: string, password: string) {
   // `domcontentloaded`, never `networkidle`: every authed tab holds the
   // multiplexed SSE stream (`GET /api/stream`) open for its lifetime, so a
   // 500ms-of-silence wait never fires inside the test timeout.
@@ -213,6 +232,25 @@ export async function channelBySlug(page: Page, slug: string): Promise<ChannelSu
   const found = (await listChannels(page)).find((c) => c.slug === slug);
   if (!found) throw new Error(`channel #${slug} not found`);
   return found;
+}
+
+/** Create a channel through the API. Slugs should start with {@link E2E_PREFIX}. */
+export async function createChannel(
+  page: Page,
+  slug: string,
+  opts: { isPrivate?: boolean } = {},
+): Promise<ChannelSummary> {
+  return apiJson<ChannelSummary>(page, "post", "/api/channels", {
+    slug,
+    isPrivate: opts.isPrivate ?? false,
+  });
+}
+
+/** Best-effort channel teardown. Swallows 404s (already deleted by the test). */
+export async function deleteChannel(page: Page, key: string): Promise<void> {
+  await page.request
+    .delete(`${getBaseUrl()}/api/channels/${key}`, { failOnStatusCode: false })
+    .catch(() => {});
 }
 
 export interface PostedMessage {

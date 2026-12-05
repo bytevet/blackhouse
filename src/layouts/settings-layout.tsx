@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   GridViewIcon,
+  Key01Icon,
+  MailAdd01Icon,
   PackageIcon,
   ShieldCheckIcon,
   UserGroupIcon,
@@ -11,19 +13,41 @@ import {
 } from "@hugeicons/core-free-icons";
 import { AppHeader } from "@/components/app-header";
 import { cn } from "@/lib/utils";
+import { useIsAdmin } from "@/lib/use-role";
 
 interface NavEntry {
   to: string;
   /** Literal, not `string`, so `t()` keeps checking these against `en.json`. */
-  labelKey: `settings.nav.${"blueprints" | "runtimes" | "egress" | "members" | "profile"}`;
+  labelKey: `settings.nav.${
+    | "blueprints"
+    | "runtimes"
+    | "egress"
+    | "members"
+    | "invites"
+    | "credentials"
+    | "profile"}`;
   icon: typeof GridViewIcon;
+  /** Hidden from members: the page reads an admin-only API. */
+  admin?: boolean;
 }
 
 const NAV: NavEntry[] = [
-  { to: "/settings/blueprints", labelKey: "settings.nav.blueprints", icon: GridViewIcon },
+  {
+    to: "/settings/blueprints",
+    labelKey: "settings.nav.blueprints",
+    icon: GridViewIcon,
+    admin: true,
+  },
   { to: "/settings/runtimes", labelKey: "settings.nav.runtimes", icon: PackageIcon },
-  { to: "/settings/egress", labelKey: "settings.nav.egress", icon: ShieldCheckIcon },
-  { to: "/settings/members", labelKey: "settings.nav.members", icon: UserGroupIcon },
+  { to: "/settings/egress", labelKey: "settings.nav.egress", icon: ShieldCheckIcon, admin: true },
+  { to: "/settings/members", labelKey: "settings.nav.members", icon: UserGroupIcon, admin: true },
+  { to: "/settings/invites", labelKey: "settings.nav.invites", icon: MailAdd01Icon, admin: true },
+  {
+    to: "/settings/credentials",
+    labelKey: "settings.nav.credentials",
+    icon: Key01Icon,
+    admin: true,
+  },
   { to: "/settings/profile", labelKey: "settings.nav.profile", icon: UserIcon },
 ];
 
@@ -40,6 +64,8 @@ const NAV: NavEntry[] = [
  */
 export function SettingsLayout() {
   const { t } = useTranslation();
+  const isAdmin = useIsAdmin();
+  const nav = NAV.filter((entry) => isAdmin || !entry.admin);
 
   return (
     <div className="flex size-full flex-col overflow-hidden bg-background text-foreground">
@@ -56,7 +82,7 @@ export function SettingsLayout() {
           <div className="hidden px-2.5 pt-1 pb-2 text-xs tracking-wider text-muted-foreground uppercase md:block">
             {t("settings.workspace")}
           </div>
-          {NAV.map((entry) => (
+          {nav.map((entry) => (
             <NavLink
               key={entry.to}
               to={entry.to}

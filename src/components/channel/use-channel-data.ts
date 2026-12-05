@@ -8,6 +8,7 @@ import {
   denyDispatch as denyDispatchRequest,
   fetchChannel,
   fetchChannelArtifacts,
+  type ChannelViewer,
   fetchDispatches,
   fetchMessages,
   postMessage,
@@ -18,6 +19,7 @@ import {
   mapTranscript,
   memberCounts,
   type ArtifactRow,
+  type ChannelRow,
   type DispatchRow,
   type MessageRow,
   type RunSummary,
@@ -104,6 +106,15 @@ export interface ChannelData {
   /** Last write failure, for the banner above the composer. */
   actionError: string | null;
   clearActionError: () => void;
+
+  /** The server's verdict on what the signed-in user may do here; null until loaded. */
+  viewer: ChannelViewer | null;
+  /** Archived rooms are read-only: the server answers a post with 409. */
+  isArchived: boolean;
+  /** Re-fetch just the channel detail — after a `channel.updated` or `channel.members` frame. */
+  reloadDetail: () => void;
+  /** Merge a row a write just returned, without waiting for the refetch. */
+  applyDetail: (row: ChannelRow & { isArchived?: boolean }) => void;
 }
 
 export function useChannelData(slug: string, currentUser: UserView | null): ChannelData {
@@ -584,5 +595,16 @@ export function useChannelData(slug: string, currentUser: UserView | null): Chan
 
     actionError,
     clearActionError: useCallback(() => setActionError(null), []),
+
+    viewer: detail?.slug === slug ? (detail.viewer ?? null) : null,
+    isArchived: detail?.slug === slug ? Boolean(detail.isArchived) : false,
+    reloadDetail: detailResource.reload,
+    applyDetail: useCallback(
+      (row: ChannelRow & { isArchived?: boolean }) => {
+        applyChannel(row);
+        detailResource.set(detail ? { ...detail, ...row } : { ...row, members: [] });
+      },
+      [applyChannel, detail, detailResource],
+    ),
   };
 }

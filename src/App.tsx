@@ -11,6 +11,10 @@ import { BlueprintsPage } from "@/pages/settings/blueprints";
 import { RuntimesPage } from "@/pages/settings/runtimes";
 import { EgressPage } from "@/pages/settings/egress";
 import { MembersPage } from "@/pages/settings/members";
+import { InvitesPage } from "@/pages/settings/invites";
+import { CredentialsPage } from "@/pages/settings/credentials";
+import { InvitePage } from "@/pages/invite";
+import { RequireAdmin, SettingsIndexRedirect } from "@/layouts/require-admin";
 
 /**
  * Channels and agents are rooms inside one shell, not screens beside each
@@ -63,6 +67,8 @@ export function App() {
     <>
       <Routes location={background ?? location}>
         <Route path="/login" element={<LoginPage />} />
+        {/* Public: the token in the URL is the credential, there is no session yet. */}
+        <Route path="/invite/:token" element={<InvitePage />} />
         <Route element={<AuthLayout />}>
           <Route element={<AppShell />}>
             <Route path="/channels" element={<Navigate to="/channels/general" replace />} />
@@ -73,12 +79,18 @@ export function App() {
             <Route path="/agents/:agentId" element={<AgentPane />} />
           </Route>
           <Route path="/settings" element={<SettingsLayout />}>
-            <Route index element={<Navigate to="/settings/blueprints" replace />} />
+            <Route index element={<SettingsIndexRedirect />} />
             <Route path="profile" element={<ProfilePage />} />
-            <Route path="blueprints" element={<BlueprintsPage />} />
             <Route path="runtimes" element={<RuntimesPage />} />
-            <Route path="egress" element={<EgressPage />} />
-            <Route path="members" element={<MembersPage />} />
+            {/* Admin-only: each of these reads an admin API, so a member would
+                get a page of 403s. The server enforces; this only redirects. */}
+            <Route element={<RequireAdmin fallback="/settings/profile" />}>
+              <Route path="blueprints" element={<BlueprintsPage />} />
+              <Route path="egress" element={<EgressPage />} />
+              <Route path="members" element={<MembersPage />} />
+              <Route path="invites" element={<InvitesPage />} />
+              <Route path="credentials" element={<CredentialsPage />} />
+            </Route>
           </Route>
         </Route>
         <Route path="*" element={<Navigate to="/channels" replace />} />
@@ -87,7 +99,9 @@ export function App() {
       {creatingAgent && (
         <Routes>
           <Route element={<AuthLayout />}>
-            <Route path="/agents/new" element={<CreateAgentPage />} />
+            <Route element={<RequireAdmin fallback="/channels" />}>
+              <Route path="/agents/new" element={<CreateAgentPage />} />
+            </Route>
           </Route>
         </Routes>
       )}

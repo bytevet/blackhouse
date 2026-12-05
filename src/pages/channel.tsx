@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useOutletContext, useParams } from "react-router";
+import { useNavigate, useOutletContext, useParams } from "react-router";
+import { useTranslation } from "react-i18next";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { AlertCircleIcon } from "@hugeicons/core-free-icons";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { AlertCircleIcon, Archive01Icon } from "@hugeicons/core-free-icons";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { ChannelHeader } from "@/components/channel/channel-header";
+import { ChannelHeader, type ChannelManageAction } from "@/components/channel/channel-header";
+import { ChannelManageDialogs } from "@/components/channel/channel-manage-dialogs";
 import { Composer } from "@/components/channel/composer";
 import { MembersDialog } from "@/components/channel/members-dialog";
 import { Transcript } from "@/components/channel/transcript";
-import { fetchChannelMembers, type ChannelMembers } from "@/components/channel/channel-api";
+import {
+  fetchChannel,
+  fetchChannelMembers,
+  type ChannelMembers,
+} from "@/components/channel/channel-api";
 import { useStreamTopic } from "@/components/workspace/workspace-context";
 import type { DeliveryMode, UserView } from "@/components/channel/types";
 import { useChannelData } from "@/components/channel/use-channel-data";
@@ -42,6 +48,9 @@ export function ChannelPage() {
 
   const data = useChannelData(slug, currentUser);
   const { channel } = data;
+  const navigate = useNavigate();
+  const { t } = useTranslation();
+  const [manage, setManage] = useState<ChannelManageAction | null>(null);
 
   const [draft, setDraft] = useState("");
   const [mode, setMode] = useState<DeliveryMode>("queue");
@@ -50,8 +59,27 @@ export function ChannelPage() {
   /** Bumped on a `channel.members` frame, to refetch and to re-poke the dialog. */
   const [membersRev, setMembersRev] = useState(0);
 
+  const channelId = channel?.id ?? null;
+  const reloadDetail = data.reloadDetail;
   useStreamTopic(null, (event) => {
-    if (event.type === "channel.members") setMembersRev((n) => n + 1);
+    if (event.type === "channel.members") {
+      setMembersRev((n) => n + 1);
+      // The header's counts and the viewer flags come from the detail.
+      if (event.channelId === channelId) reloadDetail();
+    }
+    if (event.type === "channel.updated" && event.channelId === channelId) {
+      // Fetched by id: after a rename the old slug in the URL no longer
+      // resolves, and following the room beats a "not found" for everyone in it.
+      fetchChannel(event.channelId)
+        .then((next) => {
+          if (next.slug !== slug) navigate(`/channels/${next.slug}`, { replace: true });
+          else reloadDetail();
+        })
+        .catch(() => reloadDetail());
+    }
+    if (event.type === "channel.deleted" && event.channelId === channelId) {
+      navigate("/channels/general", { replace: true });
+    }
   });
 
   // The roster the composer offers, not the whole workspace: only a member can
@@ -100,7 +128,10 @@ export function ChannelPage() {
             live={workspace.live}
             onToggleAutoApprove={(next) => void data.setAutoApprove(next)}
             onManageMembers={() => setMembersOpen(true)}
+            onManage={setManage}
             onOpenSidebar={onOpenSidebar}
+            viewer={data.viewer}
+            isArchived={data.isArchived}
           />
 
           <div className="flex min-h-0 flex-1">
@@ -131,7 +162,23 @@ export function ChannelPage() {
             />
           )}
 
+          {data.isArchived && (
+            <Alert role="status" className="mx-3 w-auto shrink-0 sm:mx-6">
+              <HugeiconsIcon icon={Archive01Icon} />
+              <AlertTitle>{t("channelManage.archivedTitle")}</AlertTitle>
+              <AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <span className="min-w-0 flex-[1_1_240px]">{t("channelManage.archivedBody")}</span>
+                {data.viewer?.canManage && (
+                  <Button size="sm" variant="outline" onClick={() => setManage("unarchive")}>
+                    {t("channelManage.unarchiveMenu")}
+                  </Button>
+                )}
+              </AlertDescription>
+            </Alert>
+          )}
+
           <Composer
+            disabled={data.isArchived}
             channelSlug={channel.slug}
             agents={memberAgents}
             value={draft}
@@ -148,6 +195,22 @@ export function ChannelPage() {
             channelSlug={channel.slug}
             isPrivate={channel.isPrivate}
             revision={membersRev}
+            viewer={data.viewer}
+            currentUserId={currentUser?.id ?? null}
+          />
+
+          <ChannelManageDialogs
+            channel={channel}
+            action={manage}
+            onClose={() => setManage(null)}
+            onUpdated={(row) => {
+              data.applyDetail(row);
+              if (row.slug !== channel.slug) navigate(`/channels/${row.slug}`, { replace: true });
+            }}
+            onDeleted={() => {
+              workspace.reload();
+              navigate("/channels/general", { replace: true });
+            }}
           />
         </>
       ) : (

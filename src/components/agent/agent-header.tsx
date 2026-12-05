@@ -1,7 +1,10 @@
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   GridViewIcon,
+  Login01Icon,
+  MoreVerticalIcon,
   PlayIcon,
   RotateClockwiseIcon,
   ShieldAlertIcon,
@@ -10,6 +13,12 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
@@ -57,9 +66,16 @@ export interface AgentHeaderProps {
   egress: EffectiveEgress | null;
   /** A lifecycle call is in flight; the action buttons lock. */
   busy?: boolean;
+  /**
+   * `viewer.canManage` — admins only. Without it the lifecycle buttons are not
+   * rendered at all: every one of them would come back 403.
+   */
+  canManage?: boolean;
   onStart: () => void;
   onRestart: () => void;
   onStop: () => void;
+  /** Start the CLI's own login flow in the terminal (admin). */
+  onSignIn?: () => void;
 }
 
 /** `agentStatus.running` → `running`. The i18n keys are not registered yet. */
@@ -162,10 +178,13 @@ export function AgentHeader({
   runtimes,
   egress: effectiveEgress,
   busy = false,
+  canManage = false,
   onStart,
   onRestart,
   onStop,
+  onSignIn,
 }: AgentHeaderProps) {
+  const { t } = useTranslation();
   const statusEntry = agentStatusConfig[agent.status];
   const activityEntry = agentActivityConfig[agent.activity];
   const runtime = describeRuntime(agent.sandboxRuntime, agent.runtimeUsed, runtimes);
@@ -241,6 +260,11 @@ export function AgentHeader({
               {labelOf(activityEntry.labelKey)}
               {agent.statusLine ? ` · ${agent.statusLine}` : ""}
             </StatusPill>
+            {agent.loginMode && (
+              <StatusPill tone="warning" dot pulse title={t("agentLifecycle.loginModeTip")}>
+                {t("agentLifecycle.loginModeBadge")}
+              </StatusPill>
+            )}
             {budget.paused && (
               <StatusPill tone="warning" dot pulse title={budget.detail}>
                 paused · budget
@@ -305,33 +329,57 @@ export function AgentHeader({
           </MetaBlock>
         </div>
 
-        <div className="ml-auto flex items-center gap-2">
-          {running ? (
-            <>
-              <Button variant="outline" size="sm" disabled={busy} onClick={onRestart}>
-                <HugeiconsIcon
-                  icon={RotateClockwiseIcon}
-                  aria-hidden="true"
-                  data-icon="inline-start"
-                />
-                Restart
+        {canManage && (
+          <div className="ml-auto flex items-center gap-2">
+            {running ? (
+              <>
+                <Button variant="outline" size="sm" disabled={busy} onClick={onRestart}>
+                  <HugeiconsIcon
+                    icon={RotateClockwiseIcon}
+                    aria-hidden="true"
+                    data-icon="inline-start"
+                  />
+                  Restart
+                </Button>
+                <Button variant="destructive" size="sm" disabled={busy} onClick={onStop}>
+                  <HugeiconsIcon icon={StopIcon} aria-hidden="true" data-icon="inline-start" />
+                  Stop
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" disabled={busy || agent.status === "destroyed"} onClick={onStart}>
+                {busy ? (
+                  <Spinner data-icon="inline-start" />
+                ) : (
+                  <HugeiconsIcon icon={PlayIcon} aria-hidden="true" data-icon="inline-start" />
+                )}
+                Start
               </Button>
-              <Button variant="destructive" size="sm" disabled={busy} onClick={onStop}>
-                <HugeiconsIcon icon={StopIcon} aria-hidden="true" data-icon="inline-start" />
-                Stop
-              </Button>
-            </>
-          ) : (
-            <Button size="sm" disabled={busy || agent.status === "destroyed"} onClick={onStart}>
-              {busy ? (
-                <Spinner data-icon="inline-start" />
-              ) : (
-                <HugeiconsIcon icon={PlayIcon} aria-hidden="true" data-icon="inline-start" />
-              )}
-              Start
-            </Button>
-          )}
-        </div>
+            )}
+            {onSignIn && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      disabled={busy || agent.status === "destroyed"}
+                      aria-label={t("agentLifecycle.moreActions")}
+                    />
+                  }
+                >
+                  <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-auto min-w-52">
+                  <DropdownMenuItem onClick={onSignIn}>
+                    <HugeiconsIcon icon={Login01Icon} aria-hidden="true" />
+                    {t("agentLifecycle.signIn")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </div>
+        )}
       </div>
 
       {/* The fallback is the one thing on this page that must not be a

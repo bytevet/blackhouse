@@ -43,6 +43,7 @@ export function ChannelSidebar({
   agentsLoading = false,
   agentsError = null,
   collapsed = false,
+  canCreateAgent = false,
   onToggleCollapsed,
   onCreateChannel,
   onNavigate,
@@ -65,6 +66,8 @@ export function ChannelSidebar({
   agentsError?: string | null;
   /** Icon-strip mode. Absent on narrow viewports, where the rail is a drawer. */
   collapsed?: boolean;
+  /** Admins only: agent lifecycle is admin-gated, so members get no "+". */
+  canCreateAgent?: boolean;
   onToggleCollapsed?: () => void;
   onCreateChannel: () => void;
   /** Called after any rail link is followed — closes the drawer on narrow. */
@@ -83,6 +86,7 @@ export function ChannelSidebar({
         agents={agents}
         activeAgentId={activeAgentId}
         currentUser={currentUser}
+        canCreateAgent={canCreateAgent}
         onExpand={onToggleCollapsed}
         onNavigate={onNavigate}
       />
@@ -149,9 +153,9 @@ export function ChannelSidebar({
         <SectionHeading
           label="Agents"
           count={agents.length}
-          to="/agents/new"
+          to={canCreateAgent ? "/agents/new" : undefined}
           toState={createAgentState}
-          addLabel="Create agent"
+          addLabel={canCreateAgent ? "Create agent" : undefined}
         />
         <div className="flex flex-col gap-0.5">
           {agents.map((agent) => (
@@ -167,7 +171,11 @@ export function ChannelSidebar({
             <RailNote>Loading agents…</RailNote>
           )}
           {!agentsError && !agentsLoading && agents.length === 0 && (
-            <RailNote>No agents yet — create one to mention it here</RailNote>
+            <RailNote>
+              {canCreateAgent
+                ? "No agents yet — create one to mention it here"
+                : "No agents yet — an admin creates them"}
+            </RailNote>
           )}
         </div>
       </div>
@@ -243,7 +251,8 @@ function SectionHeading({
   to?: string;
   /** Router state for `to` — carries the background location for modal routes. */
   toState?: unknown;
-  addLabel: string;
+  /** Omit (with `to` and `onAdd`) for a heading with no add button. */
+  addLabel?: string;
   /** First heading in the rail: no lead-in space above it. */
   first?: boolean;
 }) {
@@ -252,7 +261,7 @@ function SectionHeading({
     <div className={cn("flex items-center gap-1.5 pr-1.5 pb-1 pl-2", first ? "pt-1" : "pt-4")}>
       <span className="flex-1 text-xs tracking-wider text-muted-foreground uppercase">{label}</span>
       {count != null && <span className="text-xs text-muted-foreground">{count}</span>}
-      {to ? (
+      {!addLabel ? null : to ? (
         <Button
           variant="outline"
           size="icon-xs"
@@ -392,6 +401,7 @@ function CollapsedRail({
   agents,
   activeAgentId,
   currentUser,
+  canCreateAgent,
   onExpand,
   onNavigate,
 }: {
@@ -400,6 +410,7 @@ function CollapsedRail({
   agents: AgentView[];
   activeAgentId: string | null;
   currentUser: UserView;
+  canCreateAgent: boolean;
   onExpand?: () => void;
   onNavigate?: () => void;
 }) {
@@ -478,20 +489,22 @@ function CollapsedRail({
             </RailTip>
           ))}
 
-          <RailTip label="Create agent">
-            <Link
-              to="/agents/new"
-              state={createAgentState}
-              onClick={onNavigate}
-              aria-label="Create agent"
-              className={cn(
-                "grid size-8.5 flex-none place-items-center rounded-lg border border-dashed border-sidebar-border text-muted-foreground hover:bg-sidebar-accent",
-                focusRing,
-              )}
-            >
-              <HugeiconsIcon icon={PlusSignIcon} className="size-4" />
-            </Link>
-          </RailTip>
+          {canCreateAgent && (
+            <RailTip label="Create agent">
+              <Link
+                to="/agents/new"
+                state={createAgentState}
+                onClick={onNavigate}
+                aria-label="Create agent"
+                className={cn(
+                  "grid size-8.5 flex-none place-items-center rounded-lg border border-dashed border-sidebar-border text-muted-foreground hover:bg-sidebar-accent",
+                  focusRing,
+                )}
+              >
+                <HugeiconsIcon icon={PlusSignIcon} className="size-4" />
+              </Link>
+            </RailTip>
+          )}
         </div>
       </div>
 

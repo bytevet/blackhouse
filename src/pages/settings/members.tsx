@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Delete02Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
+import { Delete02Icon, MailAdd01Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -37,6 +37,7 @@ import { cn } from "@/lib/utils";
 import { client, unwrap, type Paginated } from "@/lib/api";
 import { useResource } from "@/hooks/use-resource";
 import { useSession } from "@/lib/auth-client";
+import { Link } from "react-router";
 import { SettingsHeader } from "@/layouts/settings-layout";
 import { agentStatusConfig, toneClasses } from "@/lib/agent-status";
 import type { AgentStatus } from "@/db/schema";
@@ -187,10 +188,18 @@ export function MembersPage() {
         description={t("members.description")}
         action={
           isAdmin ? (
-            <Button size="sm" onClick={() => setDraft(EMPTY_INVITE)}>
-              <HugeiconsIcon icon={PlusSignIcon} className="size-4" />
-              {t("members.add")}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {/* The invite link is the normal way in; a direct account is the
+                  fallback for someone who cannot open one. */}
+              <Button size="sm" nativeButton={false} render={<Link to="/settings/invites" />}>
+                <HugeiconsIcon icon={MailAdd01Icon} className="size-4" />
+                {t("members.invitePeople")}
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setDraft(EMPTY_INVITE)}>
+                <HugeiconsIcon icon={PlusSignIcon} className="size-4" />
+                {t("members.add")}
+              </Button>
+            </div>
           ) : undefined
         }
       />

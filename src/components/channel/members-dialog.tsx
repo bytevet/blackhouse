@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
+import { useTranslation } from "react-i18next";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   BotIcon,
@@ -22,9 +23,12 @@ import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   addChannelMember,
+  fetchChannel,
   fetchChannelMembers,
   fetchMemberCandidates,
   removeChannelMember,
+  setChannelMemberRole,
+  type ChannelViewer,
   type ChannelAgentMember,
   type ChannelMembers,
   type ChannelPerson,
@@ -100,6 +104,8 @@ export function MembersDialog({
   isPrivate = false,
   /** Bumped by the shell when a `channel.members` frame arrives. */
   revision = 0,
+  viewer = null,
+  currentUserId = null,
 }: {
   open: boolean;
   onClose: () => void;
@@ -108,7 +114,19 @@ export function MembersDialog({
   /** Private rooms must keep a person, or nobody can open them again. */
   isPrivate?: boolean;
   revision?: number;
+  /**
+   * The server's flags. `canManage` unlocks removing others and changing
+   * roles; `canAddMembers` the add row. Null while loading: offer nothing.
+   */
+  viewer?: ChannelViewer | null;
+  /** So a member can still remove themselves — leaving is always allowed. */
+  currentUserId?: string | null;
 }) {
+  const { t } = useTranslation();
+  const canManage = viewer?.canManage ?? false;
+  const canAdd = viewer?.canAddMembers ?? false;
+  /** memberId → channel role. The members endpoint carries the workspace role instead. */
+  const [channelRoles, setChannelRoles] = useState<Record<string, string>>({});
   const [members, setMembers] = useState<ChannelMembers | null>(null);
   const [candidates, setCandidates] = useState<MemberCandidates | null>(null);
   const [kind, setKind] = useState<"person" | "agent">("person");
@@ -120,12 +138,16 @@ export function MembersDialog({
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [m, c] = await Promise.all([
+      const [m, c, detail] = await Promise.all([
         fetchChannelMembers(channelKey),
         fetchMemberCandidates(channelKey),
+        fetchChannel(channelKey),
       ]);
       setMembers(m);
       setCandidates(c);
+      setChannelRoles(
+        Object.fromEntries(detail.members.map((row) => [row.id, row.role ?? "member"])),
+      );
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -213,6 +235,19 @@ export function MembersDialog({
     }
   };
 
+  const changeRole = async (memberId: string, role: "owner" | "member") => {
+    setBusy(true);
+    setError(null);
+    try {
+      await setChannelMemberRole(channelKey, memberId, role);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
@@ -241,18 +276,26 @@ export function MembersDialog({
             </Alert>
           )}
 
-          <AddRow
-            kind={kind}
-            onKindChange={(next) => {
-              setKind(next);
-              setChoice("");
-            }}
-            options={options}
-            value={choice}
-            onChange={setChoice}
-            onAdd={() => void add()}
-            busy={busy}
-          />
+          {!canAdd && viewer && (
+            <p className="rounded-2xl border bg-muted/40 p-3 text-xs leading-snug text-muted-foreground">
+              {t("channelManage.addMembersLocked")}
+            </p>
+          )}
+
+          {canAdd && (
+            <AddRow
+              kind={kind}
+              onKindChange={(next) => {
+                setKind(next);
+                setChoice("");
+              }}
+              options={options}
+              value={choice}
+              onChange={setChoice}
+              onAdd={() => void add()}
+              busy={busy}
+            />
+          )}
 
           {loading && !members ? (
             <div className="grid place-items-center p-7" aria-busy="true">
@@ -266,7 +309,18 @@ export function MembersDialog({
                     <PersonRow
                       key={p.memberId}
                       person={p}
-                      onRemove={() => void remove(p.memberId)}
+                      channelRole={channelRoles[p.memberId] ?? "member"}
+                      isSelf={p.id === currentUserId}
+                      // Leaving is always allowed; removing someone else is the
+                      // owner's or an admin's call, as the server enforces.
+                      onRemove={
+                        canManage || p.id === currentUserId
+                          ? () => void remove(p.memberId)
+                          : undefined
+                      }
+                      onRoleChange={
+                        canManage ? (role) => void changeRole(p.memberId, role) : undefined
+                      }
                       busy={busy}
                       // Removing the last person from a private channel makes it
                       // unreachable — the server refuses, and saying so before the
@@ -292,7 +346,7 @@ export function MembersDialog({
                     <AgentMemberRow
                       key={a.memberId}
                       agent={a}
-                      onRemove={() => void remove(a.memberId)}
+                      onRemove={canManage ? () => void remove(a.memberId) : undefined}
                       busy={busy}
                     />
                   ))
@@ -658,16 +712,27 @@ function RemoveButton({
 
 function PersonRow({
   person,
+  channelRole,
+  isSelf,
   onRemove,
+  onRoleChange,
   busy,
   blocked,
 }: {
   person: ChannelPerson;
-  onRemove: () => void;
+  /** `owner` or `member` in this channel — distinct from the workspace role. */
+  channelRole: string;
+  isSelf: boolean;
+  /** Absent when this viewer may not remove this person. */
+  onRemove?: () => void;
+  /** Absent unless the viewer manages the channel. */
+  onRoleChange?: (role: "owner" | "member") => void;
   busy: boolean;
   /** Why this one cannot be removed, if it cannot. */
   blocked?: string;
 }) {
+  const { t } = useTranslation();
+  const isOwner = channelRole === "owner";
   const initials = person.name
     .split(/\s+/)
     .slice(0, 2)
@@ -692,15 +757,36 @@ function PersonRow({
       </div>
       {/* `strong` only for a role that carries authority; an ordinary member
           gets the quiet variant, so the eye lands on the exceptions. */}
-      <Chip tone={tone} strong={person.role === "admin"}>
-        {person.role ?? "member"}
-      </Chip>
-      <RemoveButton
-        onClick={onRemove}
-        label={`Remove ${person.name}`}
-        busy={busy}
-        blocked={blocked}
-      />
+      {person.role === "admin" && (
+        <Chip tone="warning" strong>
+          {t("channelManage.workspaceAdmin")}
+        </Chip>
+      )}
+      {onRoleChange ? (
+        <Button
+          variant="outline"
+          size="xs"
+          disabled={busy}
+          onClick={() => onRoleChange(isOwner ? "member" : "owner")}
+          aria-pressed={isOwner}
+          title={isOwner ? t("channelManage.revokeOwner") : t("channelManage.makeOwner")}
+          className={cn("flex-none uppercase", isOwner && toneClasses.info.soft)}
+        >
+          {isOwner ? t("channelManage.roleOwner") : t("channelManage.roleMember")}
+        </Button>
+      ) : (
+        <Chip tone="info" strong={isOwner}>
+          {isOwner ? t("channelManage.roleOwner") : t("channelManage.roleMember")}
+        </Chip>
+      )}
+      {onRemove && (
+        <RemoveButton
+          onClick={onRemove}
+          label={isSelf ? t("channelManage.leave") : `Remove ${person.name}`}
+          busy={busy}
+          blocked={blocked}
+        />
+      )}
     </div>
   );
 }
@@ -711,7 +797,8 @@ function AgentMemberRow({
   busy,
 }: {
   agent: ChannelAgentMember;
-  onRemove: () => void;
+  /** Absent unless the viewer manages the channel. */
+  onRemove?: () => void;
   busy: boolean;
 }) {
   const initials = agent.handle.slice(0, 2).toUpperCase();
@@ -751,7 +838,9 @@ function AgentMemberRow({
       >
         {agent.activity}
       </Chip>
-      <RemoveButton onClick={onRemove} label={`Remove @${agent.handle}`} busy={busy} />
+      {onRemove && (
+        <RemoveButton onClick={onRemove} label={`Remove @${agent.handle}`} busy={busy} />
+      )}
     </div>
   );
 }
