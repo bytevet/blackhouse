@@ -222,6 +222,19 @@ describe("DM routing and the preamble", () => {
   });
 });
 
+describe("the rail applies stream frames to the latest rows", () => {
+  it("never replaces state with a result computed from the ref snapshot", () => {
+    // The ref only catches up on render. Computing from it and then calling
+    // setChannelRows(result) wrote stale rows over a list that had just been
+    // fetched — under a busy channel, the rail went empty. Frames must be
+    // applied as functional updates.
+    const src = read("src/components/workspace/workspace-context.tsx");
+    expect(src).not.toMatch(/setChannelRows\((result|local)\.rows\)/);
+    expect(src).toMatch(/setChannelRows\(\(prev\) => applyActivity\(prev,/);
+    expect(src).toMatch(/setChannelRows\(\(prev\) => applyRead\(prev,/);
+  });
+});
+
 describe("user topics", () => {
   it("cannot be requested by a client", () => {
     expect(parseTopics("user:u-1,workspace")).toEqual(["workspace"]);

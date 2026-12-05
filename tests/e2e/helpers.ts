@@ -166,7 +166,12 @@ export async function listBlueprints(page: Page): Promise<BlueprintSummary[]> {
 export async function defaultBlueprintId(page: Page): Promise<string> {
   const blueprints = await listBlueprints(page);
   if (blueprints.length === 0) throw new Error("no blueprints seeded — run `npm run db:seed`");
-  return (blueprints.find((b) => b.cli === "claude-code") ?? blueprints[0]).id;
+  // Never a blueprint a spec created: the list is newest-first, and a parallel
+  // spec that picked up settings.spec's throwaway blueprint would pin it with
+  // an agent and make its delete step fail.
+  const seeded = blueprints.filter((b) => !/^e2e/i.test(b.name));
+  const pool = seeded.length > 0 ? seeded : blueprints;
+  return (pool.find((b) => b.cli === "claude-code") ?? pool[0]).id;
 }
 
 export async function listAgents(page: Page): Promise<AgentSummary[]> {

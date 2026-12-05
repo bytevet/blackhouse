@@ -280,20 +280,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         reloadChannelsRef.current();
         break;
 
+      // Functional updates, never `setChannelRows(applyX(rowsRef.current))`:
+      // the ref only catches up on render, so a frame landing between a fetch
+      // resolving and the next render would apply to the *old* rows and write
+      // them over the fresh list. Under a busy channel that wiped the rail.
       case "channel.activity": {
         const open = document.visibilityState === "visible" ? activeChannelRef.current : null;
-        const result = applyActivity(rowsRef.current, event, open);
-        rowsRef.current = result.rows;
-        setChannelRows(result.rows);
-        if (result.stale) reloadChannelsRef.current();
+        if (applyActivity(rowsRef.current, event, open).stale) reloadChannelsRef.current();
+        setChannelRows((prev) => applyActivity(prev, event, open).rows);
         break;
       }
 
       case "channel.read": {
-        const result = applyRead(rowsRef.current, event);
-        rowsRef.current = result.rows;
-        setChannelRows(result.rows);
-        if (result.stale) reloadChannelsRef.current();
+        if (applyRead(rowsRef.current, event).stale) reloadChannelsRef.current();
+        setChannelRows((prev) => applyRead(prev, event).rows);
         break;
       }
 
@@ -356,12 +356,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (seq !== undefined && known !== undefined && known >= seq) return;
     if (seq !== undefined) postedReads.current.set(channelId, seq);
     // Clear the badge now; the server's `channel.read` frame confirms it.
-    const local = applyRead(rowsRef.current, {
-      channelId,
-      seq: seq ?? Number.MAX_SAFE_INTEGER,
-    });
-    rowsRef.current = local.rows;
-    setChannelRows(local.rows);
+    const frame = { channelId, seq: seq ?? Number.MAX_SAFE_INTEGER };
+    setChannelRows((prev) => applyRead(prev, frame).rows);
     markChannelRead(channelId, seq).catch(() => {
       postedReads.current.delete(channelId);
     });
@@ -371,7 +367,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const refreshChannelsNow = useCallback(async () => {
     try {
       const rows = await fetchChannels();
-      rowsRef.current = rows;
       setChannelRows(rows);
     } catch {
       reloadChannels();
