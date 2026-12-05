@@ -1,186 +1,218 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
-import { z } from "zod";
-import { useSession } from "@/lib/auth-client";
-import { client } from "@/lib/api";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Logout01Icon } from "@hugeicons/core-free-icons";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Save } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
+import { client, unwrap } from "@/lib/api";
+import { signOut, useSession } from "@/lib/auth-client";
+import { toneClasses } from "@/lib/agent-status";
 
-const displayNameSchema = z.object({
-  displayName: z
-    .string()
-    .min(1, "Display name is required")
-    .transform((v) => v.trim()),
-});
-
-const passwordSchema = z
-  .object({
-    currentPassword: z.string().min(1, "Current password is required"),
-    newPassword: z.string().min(1, "New password is required"),
-    confirmPassword: z.string().min(1, "Please confirm your password"),
-  })
-  .refine((data) => data.newPassword === data.confirmPassword, {
-    message: "Passwords do not match",
-    path: ["confirmPassword"],
-  });
-
+/**
+ * The signed-in user's own account: display name, password, sign out.
+ *
+ * Kept separate from Members because the operations are different — this
+ * screen calls `PUT /api/settings/profile`, which any member may use on
+ * themselves, while Members is admin-only and acts on other people.
+ */
 export function ProfilePage() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const { data: session } = useSession();
 
-  const [nameData, setNameData] = useState({ displayName: session?.user?.name || "" });
-  const [nameErrors, setNameErrors] = useState<Record<string, string>>({});
-  const [nameSaving, setNameSaving] = useState(false);
+  const [name, setName] = useState(session?.user?.name ?? "");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  const [passwordData, setPasswordData] = useState({
-    currentPassword: "",
-    newPassword: "",
-    confirmPassword: "",
-  });
-  const [passwordErrors, setPasswordErrors] = useState<Record<string, string>>({});
-  const [passwordSaving, setPasswordSaving] = useState(false);
+  // There is no toast in the kit; the confirmation is an inline notice that
+  // clears itself, the way the old toast timed out.
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => setSaved(false), 3000);
+    return () => window.clearTimeout(timer);
+  }, [saved]);
 
-  async function handleNameSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setNameErrors({});
-    const result = displayNameSchema.safeParse(nameData);
-    if (!result.success) {
-      const errs: Record<string, string> = {};
-      for (const issue of result.error.issues) {
-        errs[String(issue.path[0])] = issue.message;
-      }
-      setNameErrors(errs);
-      return;
-    }
-    setNameSaving(true);
+  async function save(body: Record<string, string>) {
+    setBusy(true);
+    setError(null);
     try {
-      await client.api.settings.profile.$put({ json: { name: result.data.displayName } });
+      await unwrap(await client.api.settings.profile.$put({ json: body }));
+      setSaved(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setNameSaving(false);
+      setBusy(false);
     }
   }
 
-  async function handlePasswordSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setPasswordErrors({});
-    const result = passwordSchema.safeParse(passwordData);
-    if (!result.success) {
-      const errs: Record<string, string> = {};
-      for (const issue of result.error.issues) {
-        errs[String(issue.path[0])] = issue.message;
-      }
-      setPasswordErrors(errs);
+  async function saveName() {
+    setErrors({});
+    if (!name.trim()) {
+      setErrors({ name: t("profile.nameRequired") });
       return;
     }
-    setPasswordSaving(true);
-    try {
-      await client.api.settings.profile.$put({
-        json: {
-          currentPassword: result.data.currentPassword,
-          newPassword: result.data.newPassword,
-        },
-      });
-      setPasswordData({ currentPassword: "", newPassword: "", confirmPassword: "" });
-    } finally {
-      setPasswordSaving(false);
-    }
+    await save({ name: name.trim() });
+  }
+
+  async function savePassword() {
+    const next: Record<string, string> = {};
+    if (!currentPassword) next.currentPassword = t("profile.currentRequired");
+    if (newPassword.length < 8) next.newPassword = t("profile.passwordTooShort");
+    if (newPassword !== confirmPassword) next.confirmPassword = t("profile.passwordMismatch");
+    setErrors(next);
+    if (Object.keys(next).length > 0) return;
+
+    await save({ currentPassword, newPassword });
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
   }
 
   return (
-    <div className="max-w-md space-y-4">
+    <div className="flex flex-col gap-5">
+      <div>
+        <h1 className="text-2xl font-semibold">{t("profile.title")}</h1>
+        <p className="mt-1 text-sm leading-normal text-muted-foreground">
+          {t("profile.description")}
+        </p>
+      </div>
+
+      {error && (
+        <Alert variant="destructive">
+          <AlertTitle>{t("profile.failed")}</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+          <AlertAction>
+            <Button variant="ghost" size="xs" onClick={() => setError(null)}>
+              {t("common.close")}
+            </Button>
+          </AlertAction>
+        </Alert>
+      )}
+
+      {saved && (
+        <Alert role="status" className={toneClasses.success.soft}>
+          <AlertTitle>{t("profile.updated")}</AlertTitle>
+          <AlertAction>
+            <Button variant="ghost" size="xs" onClick={() => setSaved(false)}>
+              {t("common.close")}
+            </Button>
+          </AlertAction>
+        </Alert>
+      )}
+
       <Card>
         <CardHeader>
-          <CardTitle>{t("settings.profile.displayName")}</CardTitle>
-          <CardDescription>{t("settings.profile.displayNameDescription")}</CardDescription>
+          <CardTitle>{t("profile.identity")}</CardTitle>
+          {session?.user?.email && <CardDescription>{session.user.email}</CardDescription>}
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleNameSubmit}>
-            <div className="flex gap-2">
-              <Field data-invalid={!!nameErrors.displayName} className="flex-1">
-                <Input
-                  value={nameData.displayName}
-                  onChange={(e) => setNameData({ displayName: e.target.value })}
-                  aria-invalid={!!nameErrors.displayName}
-                  placeholder={t("settings.profile.namePlaceholder")}
-                />
-                {nameErrors.displayName && (
-                  <FieldError errors={[{ message: nameErrors.displayName }]} />
-                )}
-              </Field>
-              <Button type="submit" disabled={nameSaving}>
-                <Save className="size-3" />
-                {nameSaving ? t("common.saving") : t("common.save")}
-              </Button>
-            </div>
-          </form>
+          <Field data-invalid={!!errors.name || undefined}>
+            <FieldLabel htmlFor="profile-name">{t("profile.displayName")}</FieldLabel>
+            <Input
+              id="profile-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={t("profile.namePlaceholder")}
+              aria-invalid={!!errors.name || undefined}
+            />
+            <FieldDescription>{t("profile.displayNameHelp")}</FieldDescription>
+            <FieldError>{errors.name}</FieldError>
+          </Field>
         </CardContent>
+        <CardFooter>
+          <Button size="sm" disabled={busy} onClick={() => void saveName()}>
+            {busy && <Spinner />}
+            {t("common.save")}
+          </Button>
+        </CardFooter>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>{t("settings.profile.changePassword")}</CardTitle>
-          <CardDescription>{t("settings.profile.changePasswordDescription")}</CardDescription>
+          <CardTitle>{t("profile.changePassword")}</CardTitle>
+          <CardDescription>{t("profile.changePasswordHelp")}</CardDescription>
         </CardHeader>
-        <CardContent>
-          <form onSubmit={handlePasswordSubmit}>
-            <FieldGroup>
-              <Field data-invalid={!!passwordErrors.currentPassword}>
-                <FieldLabel>{t("settings.profile.currentPassword")}</FieldLabel>
-                <Input
-                  type="password"
-                  value={passwordData.currentPassword}
-                  onChange={(e) =>
-                    setPasswordData((prev) => ({ ...prev, currentPassword: e.target.value }))
-                  }
-                  aria-invalid={!!passwordErrors.currentPassword}
-                />
-                {passwordErrors.currentPassword && (
-                  <FieldError errors={[{ message: passwordErrors.currentPassword }]} />
-                )}
-              </Field>
-
-              <Field data-invalid={!!passwordErrors.newPassword}>
-                <FieldLabel>{t("settings.profile.newPassword")}</FieldLabel>
-                <Input
-                  type="password"
-                  value={passwordData.newPassword}
-                  onChange={(e) =>
-                    setPasswordData((prev) => ({ ...prev, newPassword: e.target.value }))
-                  }
-                  aria-invalid={!!passwordErrors.newPassword}
-                />
-                {passwordErrors.newPassword && (
-                  <FieldError errors={[{ message: passwordErrors.newPassword }]} />
-                )}
-              </Field>
-
-              <Field data-invalid={!!passwordErrors.confirmPassword}>
-                <FieldLabel>{t("settings.profile.confirmPassword")}</FieldLabel>
-                <Input
-                  type="password"
-                  value={passwordData.confirmPassword}
-                  onChange={(e) =>
-                    setPasswordData((prev) => ({ ...prev, confirmPassword: e.target.value }))
-                  }
-                  aria-invalid={!!passwordErrors.confirmPassword}
-                />
-                {passwordErrors.confirmPassword && (
-                  <FieldError errors={[{ message: passwordErrors.confirmPassword }]} />
-                )}
-              </Field>
-
-              <Button type="submit" disabled={passwordSaving} className="w-fit">
-                {passwordSaving
-                  ? t("settings.profile.updating")
-                  : t("settings.profile.updatePassword")}
-              </Button>
-            </FieldGroup>
-          </form>
+        <CardContent className="flex flex-col gap-4">
+          <Field data-invalid={!!errors.currentPassword || undefined}>
+            <FieldLabel htmlFor="profile-current-password">
+              {t("profile.currentPassword")}
+            </FieldLabel>
+            <Input
+              id="profile-current-password"
+              type="password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              autoComplete="current-password"
+              aria-invalid={!!errors.currentPassword || undefined}
+            />
+            <FieldError>{errors.currentPassword}</FieldError>
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field data-invalid={!!errors.newPassword || undefined}>
+              <FieldLabel htmlFor="profile-new-password">{t("profile.newPassword")}</FieldLabel>
+              <Input
+                id="profile-new-password"
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                autoComplete="new-password"
+                aria-invalid={!!errors.newPassword || undefined}
+              />
+              <FieldError>{errors.newPassword}</FieldError>
+            </Field>
+            <Field data-invalid={!!errors.confirmPassword || undefined}>
+              <FieldLabel htmlFor="profile-confirm-password">
+                {t("profile.confirmPassword")}
+              </FieldLabel>
+              <Input
+                id="profile-confirm-password"
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                autoComplete="new-password"
+                aria-invalid={!!errors.confirmPassword || undefined}
+              />
+              <FieldError>{errors.confirmPassword}</FieldError>
+            </Field>
+          </div>
         </CardContent>
+        <CardFooter>
+          <Button size="sm" disabled={busy} onClick={() => void savePassword()}>
+            {busy && <Spinner />}
+            {t("profile.updatePassword")}
+          </Button>
+        </CardFooter>
       </Card>
+
+      <div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            void signOut().then(() => navigate("/login", { replace: true }));
+          }}
+        >
+          <HugeiconsIcon icon={Logout01Icon} className="size-4" />
+          {t("nav.signOut")}
+        </Button>
+      </div>
     </div>
   );
 }

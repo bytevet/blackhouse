@@ -34,7 +34,7 @@ RUN cd /opt/blackhouse/browser-service \
 
 # $BROWSER shim — tools that respect $BROWSER/xdg-open route into the
 # embedded browser tab via this script.
-COPY agent/skills/blackhouse/browser-shim.sh /opt/blackhouse/browser-shim.sh
+COPY agent/browser-shim.sh /opt/blackhouse/browser-shim.sh
 RUN chmod +x /opt/blackhouse/browser-shim.sh
 ENV BROWSER=/opt/blackhouse/browser-shim.sh
 
@@ -43,10 +43,23 @@ ENV BROWSER=/opt/blackhouse/browser-shim.sh
 # on first launch, with `cp -n` so a user-supplied override wins.
 COPY agent/code-server-config /opt/blackhouse/code-server-config
 
+# The event sidecar. Zero dependencies (node builtins + global fetch), so it is
+# a plain COPY with no install step. entrypoint.sh prefers a copy fetched from
+# the server at boot over this one — rebuilding a ~3GB image to change one line
+# of an adapter is not an iteration loop anybody can live with.
+COPY agent/sidecar /opt/blackhouse/sidecar
+
 # --- Agent-specific install ---------------------------------------------------
 
 # Install Antigravity CLI (Go binary) to /usr/local/bin so all users can run `agy`
-RUN curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr/local/bin
+# `set -o pipefail` and an explicit check: a piped installer reports the exit
+# status of the shell reading it, so a 403 or an empty download otherwise builds
+# a green image with no CLI in it. That is exactly how the Claude image shipped
+# broken.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr/local/bin \
+    && command -v agy
+SHELL ["/bin/sh", "-c"]
 
 # Create non-root workspace user
 RUN groupadd --gid 1001 workspace \
@@ -59,8 +72,8 @@ RUN groupadd --gid 1001 workspace \
 # even logs "using hardcoded .gemini" when it can't resolve GeminiDir.
 # The named volume is still called `antigravity-config` (identifier-only)
 # but it mounts at `~/.gemini` so config + auth persist across restarts.
-RUN mkdir -p /workspace /home/workspace/.gemini \
-    && chown -R workspace:workspace /workspace /home/workspace/.gemini
+RUN mkdir -p /workspace /home/workspace/.gemini /home/workspace/.blackhouse-auth \
+    && chown -R workspace:workspace /workspace /home/workspace
 WORKDIR /workspace
 
 # Copy entrypoint

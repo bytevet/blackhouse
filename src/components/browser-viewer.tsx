@@ -1,17 +1,18 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, RefreshCw, ChevronDown, ChevronRight, Globe } from "lucide-react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import {
+  ArrowDown01Icon,
+  ArrowRight01Icon,
+  Globe02Icon,
+  RefreshIcon,
+} from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { Separator } from "@/components/ui/separator";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { toneClasses } from "@/lib/agent-status";
+import { cn } from "@/lib/utils";
 import {
   decodeConfig,
   decodeConsoleEvent,
@@ -25,7 +26,6 @@ import {
   type InputMessage,
 } from "@/lib/browser-input-codec";
 import { createWsRpc, type WsRpc } from "@/lib/browser-ws-rpc";
-import { cn } from "@/lib/utils";
 
 // Eval result payload returned by `agent/browser-service/service.mjs`'s
 // runEval (#61). Permissive — only the fields the FE actually reads.
@@ -36,7 +36,7 @@ interface EvalResultPayload {
 }
 
 interface BrowserViewerProps {
-  sessionId: string;
+  agentId: string;
   status: string;
   /**
    * When set, the embedded browser navigates to this URL on the next render
@@ -110,7 +110,7 @@ function bitFromMouseButton(button: number): number {
   }
 }
 
-export function BrowserViewer({ sessionId, status, navigateTo, onNavigated }: BrowserViewerProps) {
+export function BrowserViewer({ agentId, status, navigateTo, onNavigated }: BrowserViewerProps) {
   const { t } = useTranslation();
   const [url, setUrl] = useState("");
   const [pendingUrl, setPendingUrl] = useState("");
@@ -132,8 +132,11 @@ export function BrowserViewer({ sessionId, status, navigateTo, onNavigated }: Br
   // context-menu open via 0x12 state w/ includeSelection. null = menu
   // closed / not yet fetched.
   const [menuSelectionText, setMenuSelectionText] = useState<string | null>(null);
+  // Right-click menu position, relative to the frame wrapper. null = closed.
+  const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const evalInputRef = useRef<HTMLInputElement>(null);
   // ResizeObserver watches the wrapper's bounding box to drive viewport sync.
   const frameWrapperRef = useRef<HTMLDivElement>(null);
   // Live screencast WS — kept in a ref so `sendInput` can write binary
@@ -178,11 +181,8 @@ export function BrowserViewer({ sessionId, status, navigateTo, onNavigated }: Br
     let decoder: VideoDecoder | null = null;
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const tokenMatch = document.cookie.match(/better-auth\.session_token=([^;]+)/);
-    const tokenParam = tokenMatch ? `?token=${encodeURIComponent(tokenMatch[1])}` : "";
-    const ws = new WebSocket(
-      `${protocol}//${window.location.host}/api/browser-ws/${sessionId}${tokenParam}`,
-    );
+    // The session cookie rides on the upgrade request; the server authenticates it there.
+    const ws = new WebSocket(`${protocol}//${window.location.host}/api/browser-ws/${agentId}`);
     ws.binaryType = "arraybuffer";
 
     const rpc = createWsRpc(ws);
@@ -391,7 +391,7 @@ export function BrowserViewer({ sessionId, status, navigateTo, onNavigated }: Br
       isDraggingRef.current = false;
       setHasFrame(false);
     };
-  }, [sessionId, status, decoderError]);
+  }, [agentId, status, decoderError]);
 
   // Console + navigate events are now delivered as 0x85 / 0x86 push frames
   // over the same screencast WS — handled in the opcode demux above. No
@@ -753,7 +753,10 @@ export function BrowserViewer({ sessionId, status, navigateTo, onNavigated }: Br
     }
   }, [evalInput]);
 
-  const handleEvalKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  // A **native** keydown handler, not a React prop: NotYet's `Input` exposes
+  // no `onKeyDown`, and Enter-to-run plus up-arrow history are the whole point
+  // of a console input.
+  const handleEvalKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       submitEval();
@@ -783,11 +786,33 @@ export function BrowserViewer({ sessionId, status, navigateTo, onNavigated }: Br
     }
   };
 
+  // Deliberately no dependency array. The handler closes over `evalHistory`
+  // and `evalHistoryIdx`, so rebinding every render is what keeps the arrow
+  // keys walking the current history rather than the one captured at mount.
+  useEffect(() => {
+    const el = evalInputRef.current;
+    if (!el) return;
+    el.addEventListener("keydown", handleEvalKeyDown);
+    return () => el.removeEventListener("keydown", handleEvalKeyDown);
+  });
+
+  // Right-click menu. NotYet ships no context-menu primitive and `Popover`
+  // anchors to a trigger element rather than to a pointer position, so this is
+  // a local absolutely-positioned listbox — the frame is a canvas, and the
+  // menu must open where the click landed inside it.
+  const closeMenu = () => {
+    setMenuPos(null);
+    void onContextMenuOpenChange(false);
+  };
+
+  const menuItemClass =
+    "w-full cursor-pointer rounded-lg px-2.5 py-1.5 text-left text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground";
+
   // ─── Render ─────────────────────────────────────────────────────────────
   if (status !== "running") {
     return (
-      <div className="flex h-full items-center justify-center bg-muted text-xs text-muted-foreground">
-        {t("browser.notRunning", { status })}
+      <div className="grid h-full place-items-center bg-muted/50">
+        <p className="text-xs text-muted-foreground">{t("browser.notRunning", { status })}</p>
       </div>
     );
   }
@@ -796,33 +821,52 @@ export function BrowserViewer({ sessionId, status, navigateTo, onNavigated }: Br
     <div className="flex h-full min-h-0 flex-col">
       {/* Address bar */}
       <form
-        className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1"
+        className="flex flex-none items-center gap-1.5 border-b px-2 py-1.5"
         onSubmit={(e) => {
           e.preventDefault();
           if (pendingUrl.trim()) navigate(pendingUrl.trim());
         }}
       >
-        <Globe className="size-3 shrink-0 text-muted-foreground" />
+        <HugeiconsIcon icon={Globe02Icon} className="size-4 flex-none text-muted-foreground" />
         <Input
           value={pendingUrl}
           onChange={(e) => setPendingUrl(e.target.value)}
           placeholder={t("browser.urlPlaceholder")}
-          className="h-6 flex-1 font-mono text-xs"
-          spellCheck={false}
+          aria-label={t("browser.urlPlaceholder")}
           autoComplete="off"
+          className="h-8 flex-1"
         />
-        <Button type="submit" variant="outline" size="icon-sm" aria-label={t("browser.go")}>
-          <ArrowRight className="size-3" />
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="icon-sm"
-          onClick={reload}
-          aria-label={t("browser.reload")}
-        >
-          <RefreshCw className="size-3" />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="submit"
+                variant="secondary"
+                size="icon-sm"
+                aria-label={t("browser.go")}
+              />
+            }
+          >
+            <HugeiconsIcon icon={ArrowRight01Icon} />
+          </TooltipTrigger>
+          <TooltipContent>{t("browser.go")}</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon-sm"
+                aria-label={t("browser.reload")}
+                onClick={reload}
+              />
+            }
+          >
+            <HugeiconsIcon icon={RefreshIcon} />
+          </TooltipTrigger>
+          <TooltipContent>{t("browser.reload")}</TooltipContent>
+        </Tooltip>
       </form>
 
       {/* Frame area — WebCodecs VideoDecoder draws H.264 frames here.
@@ -832,55 +876,116 @@ export function BrowserViewer({ sessionId, status, navigateTo, onNavigated }: Br
           so the in-container browser viewport matches the panel. */}
       <div
         ref={frameWrapperRef}
-        className="relative flex-1 min-h-0 overflow-hidden bg-black"
+        className="relative min-h-0 flex-1 overflow-hidden bg-black outline-none"
         tabIndex={0}
         onKeyDown={handleKeyDown}
         onKeyUp={handleKeyUp}
       >
-        <ContextMenu onOpenChange={onContextMenuOpenChange}>
-          <ContextMenuTrigger
-            render={
-              <canvas
-                ref={canvasRef}
-                data-browser-frame
-                width={1280}
-                height={720}
-                draggable={false}
-                className="block h-full w-full select-none bg-black object-contain"
-                onMouseMove={handleMouseMove}
-                onMouseDown={handleMouseDown}
-              />
-            }
-          />
-          <ContextMenuContent className="min-w-48">
-            <ContextMenuItem onClick={() => sendControl("back")}>
-              {t("browser.menu.back")}
-            </ContextMenuItem>
-            <ContextMenuItem onClick={() => sendControl("forward")}>
-              {t("browser.menu.forward")}
-            </ContextMenuItem>
-            <ContextMenuItem onClick={() => sendControl("reload")}>
-              {t("browser.menu.reload")}
-            </ContextMenuItem>
-            {clipboardAvailable && menuSelectionText && menuSelectionText.length > 0 && (
-              <>
-                <ContextMenuSeparator />
-                <ContextMenuItem onClick={onCopySelection}>
-                  {t("browser.menu.copy")}
-                </ContextMenuItem>
-              </>
-            )}
-            <ContextMenuSeparator />
-            <ContextMenuItem onClick={onOpenInRealBrowser}>
-              {t("browser.menu.openInNewTab")}
-            </ContextMenuItem>
-            <ContextMenuItem onClick={onViewSource}>
-              {t("browser.menu.viewPageSource")}
-            </ContextMenuItem>
-          </ContextMenuContent>
-        </ContextMenu>
+        <canvas
+          ref={canvasRef}
+          data-browser-frame
+          width={1280}
+          height={720}
+          draggable={false}
+          className="block size-full bg-black object-contain select-none"
+          onMouseMove={handleMouseMove}
+          onMouseDown={handleMouseDown}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            const box = frameWrapperRef.current?.getBoundingClientRect();
+            setMenuPos({
+              x: e.clientX - (box?.left ?? 0),
+              y: e.clientY - (box?.top ?? 0),
+            });
+            void onContextMenuOpenChange(true);
+          }}
+        />
+
+        {menuPos && (
+          <>
+            {/* Light-dismiss scrim. A full-size sibling rather than a document
+                listener: the canvas swallows pointer events into the remote
+                page, so a bubbled click would never reach `document`. */}
+            <div
+              className="absolute inset-0"
+              onMouseDown={closeMenu}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                closeMenu();
+              }}
+            />
+            {/* Positioned at the right-click point inside the frame, so it is a
+                hand-rolled menu rather than an anchored DropdownMenu. */}
+            <div
+              role="menu"
+              className="absolute flex min-w-48 flex-col gap-px rounded-2xl bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
+              style={{ left: menuPos.x, top: menuPos.y }}
+            >
+              {(
+                [
+                  ["back", () => sendControl("back")],
+                  ["forward", () => sendControl("forward")],
+                  ["reload", () => sendControl("reload")],
+                ] as const
+              ).map(([key, run]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="menuitem"
+                  className={menuItemClass}
+                  onClick={() => {
+                    run();
+                    closeMenu();
+                  }}
+                >
+                  {t(`browser.menu.${key}`)}
+                </button>
+              ))}
+              {clipboardAvailable && menuSelectionText && menuSelectionText.length > 0 && (
+                <>
+                  <Separator className="my-1" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={menuItemClass}
+                    onClick={() => {
+                      void onCopySelection();
+                      closeMenu();
+                    }}
+                  >
+                    {t("browser.menu.copy")}
+                  </button>
+                </>
+              )}
+              <Separator className="my-1" />
+              <button
+                type="button"
+                role="menuitem"
+                className={menuItemClass}
+                onClick={() => {
+                  onOpenInRealBrowser();
+                  closeMenu();
+                }}
+              >
+                {t("browser.menu.openInNewTab")}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={menuItemClass}
+                onClick={() => {
+                  onViewSource();
+                  closeMenu();
+                }}
+              >
+                {t("browser.menu.viewPageSource")}
+              </button>
+            </div>
+          </>
+        )}
+
         {!hasFrame && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-muted-foreground">
+          <div className="pointer-events-none absolute inset-0 grid place-items-center text-xs text-neutral-400">
             {decoderError
               ? decoderError
               : connected
@@ -893,86 +998,93 @@ export function BrowserViewer({ sessionId, status, navigateTo, onNavigated }: Br
       </div>
 
       {/* Console panel */}
-      <Collapsible
-        open={consoleOpen}
-        onOpenChange={setConsoleOpen}
-        className="shrink-0 border-t border-border"
-      >
-        <CollapsibleTrigger
-          render={
-            <button
-              type="button"
-              className="flex w-full items-center gap-1 px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted/50"
-            />
-          }
+      <div className="flex-none border-t">
+        <button
+          type="button"
+          aria-expanded={consoleOpen}
+          onClick={() => setConsoleOpen((open) => !open)}
+          className="flex w-full cursor-pointer items-center gap-1.5 px-2 py-1.5 text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
         >
-          {consoleOpen ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
-          <span className="font-medium">{t("browser.consoleHeading")}</span>
-          {panelEntries.length > 0 && (
-            <span className="ml-1 text-muted-foreground/70">({panelEntries.length})</span>
-          )}
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <ScrollArea className="h-32">
-            <div className="px-2 py-1 font-mono text-xs">
+          <HugeiconsIcon
+            icon={consoleOpen ? ArrowDown01Icon : ArrowRight01Icon}
+            className="size-3.5"
+          />
+          <span className="font-semibold">{t("browser.consoleHeading")}</span>
+          {panelEntries.length > 0 && <span>({panelEntries.length})</span>}
+        </button>
+
+        {consoleOpen && (
+          <>
+            <div className="h-32 overflow-y-auto px-2 py-1 text-xs leading-relaxed">
               {panelEntries.length === 0 ? (
-                <div className="py-2 text-muted-foreground">{t("browser.noConsoleOutput")}</div>
+                <div className="py-1.5 text-muted-foreground">{t("browser.noConsoleOutput")}</div>
               ) : (
-                panelEntries.map((entry, i) =>
-                  entry._t === "console" ? (
-                    <div
-                      key={i}
-                      className={cn(
-                        "border-b border-border/40 py-0.5 last:border-b-0",
-                        entry.level === "error" && "text-red-500",
-                        entry.level === "warn" && "text-yellow-500",
-                        entry.level === "debug" && "text-muted-foreground",
-                      )}
-                    >
-                      <span className="text-muted-foreground/60">[{entry.level}]</span> {entry.text}
-                      {entry.url && (
-                        <span className="ml-2 text-muted-foreground/60">
-                          {entry.url}
-                          {entry.line ? `:${entry.line}` : ""}
-                        </span>
+                panelEntries.map((entry, i) => {
+                  const tone =
+                    entry._t === "console"
+                      ? entry.level === "error"
+                        ? toneClasses.danger.text
+                        : entry.level === "warn"
+                          ? toneClasses.warning.text
+                          : entry.level === "debug"
+                            ? "text-muted-foreground"
+                            : "text-foreground"
+                      : entry.kind === "error"
+                        ? toneClasses.danger.text
+                        : entry.kind === "input"
+                          ? "text-muted-foreground"
+                          : "text-foreground";
+                  return (
+                    <div key={i} className={cn("border-b py-0.5", tone)}>
+                      {entry._t === "console" ? (
+                        <>
+                          <span className="text-muted-foreground">[{entry.level}]</span>{" "}
+                          {entry.text}
+                          {entry.url && (
+                            <span className="ml-2 text-muted-foreground">
+                              {entry.url}
+                              {entry.line ? `:${entry.line}` : ""}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-muted-foreground">
+                            {entry.kind === "input" ? ">" : entry.kind === "error" ? "✗" : "←"}
+                          </span>{" "}
+                          <span
+                            className={
+                              entry.kind === "input" ? "whitespace-normal" : "whitespace-pre-wrap"
+                            }
+                          >
+                            {entry.text}
+                          </span>
+                        </>
                       )}
                     </div>
-                  ) : (
-                    <div
-                      key={i}
-                      className={cn(
-                        "border-b border-border/40 py-0.5 last:border-b-0",
-                        entry.kind === "input" && "text-muted-foreground",
-                        entry.kind === "error" && "text-red-500",
-                      )}
-                    >
-                      <span className="text-muted-foreground/60">
-                        {entry.kind === "input" ? ">" : entry.kind === "error" ? "✗" : "←"}
-                      </span>{" "}
-                      <span className={entry.kind === "input" ? "" : "whitespace-pre-wrap"}>
-                        {entry.text}
-                      </span>
-                    </div>
-                  ),
-                )
+                  );
+                })
               )}
             </div>
-          </ScrollArea>
-          <div className="flex items-center gap-1 border-t border-border px-2 py-1">
-            <span className="text-muted-foreground/60 font-mono text-xs">{">"}</span>
-            <Input
-              value={evalInput}
-              onChange={(e) => setEvalInput(e.target.value)}
-              onKeyDown={handleEvalKeyDown}
-              placeholder={connected ? t("browser.evalPlaceholder") : t("browser.evalDisconnected")}
-              disabled={!connected}
-              spellCheck={false}
-              autoComplete="off"
-              className="h-6 flex-1 font-mono text-xs"
-            />
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
+
+            <div className="flex items-center gap-1.5 border-t px-2 py-1.5">
+              <span className="text-xs text-muted-foreground">{">"}</span>
+              <Input
+                value={evalInput}
+                onChange={(e) => setEvalInput(e.target.value)}
+                placeholder={
+                  connected ? t("browser.evalPlaceholder") : t("browser.evalDisconnected")
+                }
+                aria-label={t("browser.consoleHeading")}
+                disabled={!connected}
+                autoComplete="off"
+                ref={evalInputRef}
+                className="h-8 flex-1"
+              />
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }

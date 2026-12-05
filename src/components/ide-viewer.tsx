@@ -1,36 +1,38 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { SessionStatus } from "@/db/schema";
+import type { AgentStatus } from "@/db/schema";
 
 interface IdeViewerProps {
-  sessionId: string;
-  status: SessionStatus;
+  agentId: string;
+  status: AgentStatus;
 }
 
-export function IdeViewer({ sessionId, status }: IdeViewerProps) {
+export function IdeViewer({ agentId, status }: IdeViewerProps) {
   const { t } = useTranslation();
   const [loaded, setLoaded] = useState(false);
 
   if (status !== "running") {
     return (
-      <div className="flex h-full items-center justify-center bg-muted text-xs text-muted-foreground">
-        {t("ide.notRunning", { status })}
+      <div className="grid h-full place-items-center bg-muted/40 p-6">
+        <p className="text-center text-xs text-muted-foreground">
+          {t("ide.notRunning", { status })}
+        </p>
       </div>
     );
   }
 
   return (
-    <div className="relative h-full w-full">
+    <div className="relative size-full">
       {!loaded && (
-        <div className="absolute inset-0 flex items-center justify-center bg-muted">
-          <Skeleton className="size-8 bg-muted-foreground/20" />
+        <div aria-busy="true" className="absolute inset-0 grid place-items-center bg-muted/40">
+          <Skeleton className="h-3/5 w-[70%]" />
         </div>
       )}
       <iframe
-        src={`/api/sessions/${sessionId}/ide/`}
+        src={`/api/agents/${agentId}/ide/`}
         title="Embedded IDE"
-        className="h-full w-full border-0"
+        className="block size-full border-0"
         allow="clipboard-read; clipboard-write"
         onLoad={() => setLoaded(true)}
       />

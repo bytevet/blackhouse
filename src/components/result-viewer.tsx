@@ -1,17 +1,30 @@
 import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Code, Eye, Trash2, Loader2 } from "lucide-react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Delete02Icon, SourceCodeIcon, ViewIcon } from "@hugeicons/core-free-icons";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { timeAgo } from "@/lib/time";
 import { getHighlighter } from "@/lib/shiki";
 
 interface ResultViewerProps {
-  sessionId: string;
+  agentId: string;
   updatedAt?: string | Date;
   onDelete?: () => void;
 }
 
-export function ResultViewer({ sessionId, updatedAt, onDelete }: ResultViewerProps) {
+export function ResultViewer({ agentId, updatedAt, onDelete }: ResultViewerProps) {
   const { t } = useTranslation();
   const [showSource, setShowSource] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -19,7 +32,7 @@ export function ResultViewer({ sessionId, updatedAt, onDelete }: ResultViewerPro
   const [highlightedHtml, setHighlightedHtml] = useState<string | null>(null);
   const [loadingSource, setLoadingSource] = useState(false);
 
-  const resultUrl = `/api/sessions/${sessionId}/results/latest`;
+  const resultUrl = `/api/agents/${agentId}/results/latest`;
   const stableFallback = useRef(Date.now());
   const cacheBuster = updatedAt ? new Date(updatedAt).getTime() : stableFallback.current;
 
@@ -76,74 +89,99 @@ export function ResultViewer({ sessionId, updatedAt, onDelete }: ResultViewerPro
   }, [showSource, resultUrl, sourceHtml]);
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex flex-none items-center gap-2 border-b px-3 py-1.5">
         {updatedAt && (
           <span className="text-xs text-muted-foreground">
             {t("result.submitted", { when: timeAgo(updatedAt) })}
           </span>
         )}
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex items-center gap-1.5">
           <Button
-            variant={showSource ? "default" : "outline"}
-            size="xs"
+            variant={showSource ? "default" : "secondary"}
+            size="sm"
             onClick={() => setShowSource(!showSource)}
           >
-            {showSource ? (
-              <>
-                <Code className="size-3" />
-                {t("result.source")}
-              </>
-            ) : (
-              <>
-                <Eye className="size-3" />
-                {t("result.preview")}
-              </>
-            )}
+            <HugeiconsIcon icon={showSource ? SourceCodeIcon : ViewIcon} data-icon="inline-start" />
+            {showSource ? t("result.source") : t("result.preview")}
           </Button>
           {onDelete && (
-            <Button
-              variant="destructive"
-              size="xs"
-              onClick={() => {
-                if (confirmDelete) {
-                  onDelete();
-                  setConfirmDelete(false);
-                } else {
-                  setConfirmDelete(true);
-                  setTimeout(() => setConfirmDelete(false), 3000);
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="destructive"
+                    size="icon-sm"
+                    aria-label={t("result.delete")}
+                    onClick={() => setConfirmDelete(true)}
+                  />
                 }
-              }}
-            >
-              <Trash2 className="size-3" />
-              {confirmDelete && t("result.confirmDelete")}
-            </Button>
+              >
+                <HugeiconsIcon icon={Delete02Icon} />
+              </TooltipTrigger>
+              <TooltipContent>{t("result.delete")}</TooltipContent>
+            </Tooltip>
           )}
         </div>
       </div>
+
       {showSource ? (
         loadingSource && !highlightedHtml && !sourceHtml ? (
-          <div className="flex flex-1 items-center justify-center">
-            <Loader2 className="size-4 animate-spin text-muted-foreground" />
+          <div className="grid flex-1 place-items-center">
+            <Spinner aria-label={t("common.loading")} />
           </div>
         ) : highlightedHtml ? (
           <div
-            className="flex-1 overflow-auto"
+            className="line-numbers min-h-0 flex-1 overflow-auto"
             dangerouslySetInnerHTML={{ __html: highlightedHtml }}
           />
         ) : (
-          <pre className="flex-1 overflow-auto p-3 text-xs leading-relaxed text-foreground">
+          <pre className="m-0 min-h-0 flex-1 overflow-auto p-3 text-xs leading-relaxed text-foreground">
             {sourceHtml}
           </pre>
         )
       ) : (
+        /* The artifact is agent-authored HTML: it renders in a sandboxed frame
+         * on a white ground regardless of theme, since it carries no theme
+         * tokens of its own and would otherwise be unreadable in dark mode.
+         *
+         * `allow-scripts` WITHOUT `allow-same-origin`, and the pair is the
+         * whole point. Granting both together lets the framed document call
+         * `parent.document`, read this origin's storage, and issue same-origin
+         * requests — which is to say it is not sandboxed at all, against
+         * content this project defines as untrusted and model-authored. The
+         * document needs an opaque origin, and omitting `allow-same-origin` is
+         * what gives it one; scripts still run. Nothing here depends on
+         * same-origin: the "Source" view fetches through the parent, which a
+         * frame's sandbox does not constrain. */
         <iframe
           src={`${resultUrl}?t=${cacheBuster}`}
-          sandbox="allow-scripts allow-same-origin"
-          className="flex-1 border-0 bg-white"
-          title="Session Result"
+          sandbox="allow-scripts"
+          className="min-h-0 flex-1 border-0 bg-white"
+          title="Agent result"
         />
       )}
+
+      <AlertDialog open={confirmDelete} onOpenChange={(open) => !open && setConfirmDelete(false)}>
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("result.delete")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("result.confirmDelete")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                setConfirmDelete(false);
+                onDelete?.();
+              }}
+            >
+              {t("common.delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
