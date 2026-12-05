@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   BotIcon,
+  BubbleChatIcon,
   Cancel01Icon,
   InformationCircleIcon,
   UserGroupIcon,
@@ -106,7 +107,10 @@ export function MembersDialog({
   revision = 0,
   viewer = null,
   currentUserId = null,
+  onMessage,
 }: {
+  /** "Message …" on a row — opens the DM with that person or agent. */
+  onMessage?: (target: { userId: string } | { agentId: string }) => void;
   open: boolean;
   onClose: () => void;
   channelKey: string;
@@ -311,6 +315,11 @@ export function MembersDialog({
                       person={p}
                       channelRole={channelRoles[p.memberId] ?? "member"}
                       isSelf={p.id === currentUserId}
+                      onMessage={
+                        onMessage && p.id !== currentUserId
+                          ? () => onMessage({ userId: p.id })
+                          : undefined
+                      }
                       // Leaving is always allowed; removing someone else is the
                       // owner's or an admin's call, as the server enforces.
                       onRemove={
@@ -346,6 +355,7 @@ export function MembersDialog({
                     <AgentMemberRow
                       key={a.memberId}
                       agent={a}
+                      onMessage={onMessage ? () => onMessage({ agentId: a.id }) : undefined}
                       onRemove={canManage ? () => void remove(a.memberId) : undefined}
                       busy={busy}
                     />
@@ -710,10 +720,27 @@ function RemoveButton({
   );
 }
 
+/** "Message …" on a member row. */
+function MessageButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      className="text-muted-foreground"
+    >
+      <HugeiconsIcon icon={BubbleChatIcon} />
+    </Button>
+  );
+}
+
 function PersonRow({
   person,
   channelRole,
   isSelf,
+  onMessage,
   onRemove,
   onRoleChange,
   busy,
@@ -723,6 +750,7 @@ function PersonRow({
   /** `owner` or `member` in this channel — distinct from the workspace role. */
   channelRole: string;
   isSelf: boolean;
+  onMessage?: () => void;
   /** Absent when this viewer may not remove this person. */
   onRemove?: () => void;
   /** Absent unless the viewer manages the channel. */
@@ -779,6 +807,9 @@ function PersonRow({
           {isOwner ? t("channelManage.roleOwner") : t("channelManage.roleMember")}
         </Chip>
       )}
+      {onMessage && (
+        <MessageButton label={t("dm.messageName", { name: person.name })} onClick={onMessage} />
+      )}
       {onRemove && (
         <RemoveButton
           onClick={onRemove}
@@ -793,14 +824,17 @@ function PersonRow({
 
 function AgentMemberRow({
   agent,
+  onMessage,
   onRemove,
   busy,
 }: {
   agent: ChannelAgentMember;
+  onMessage?: () => void;
   /** Absent unless the viewer manages the channel. */
   onRemove?: () => void;
   busy: boolean;
 }) {
+  const { t } = useTranslation();
   const initials = agent.handle.slice(0, 2).toUpperCase();
   // The process dot is the container; the pill beside the handle is the
   // process inside it. `src/lib/agent-status.ts` owns that mapping.
@@ -838,6 +872,12 @@ function AgentMemberRow({
       >
         {agent.activity}
       </Chip>
+      {onMessage && (
+        <MessageButton
+          label={t("dm.messageHandle", { handle: agent.handle })}
+          onClick={onMessage}
+        />
+      )}
       {onRemove && (
         <RemoveButton onClick={onRemove} label={`Remove @${agent.handle}`} busy={busy} />
       )}

@@ -509,5 +509,84 @@
     "removeTitle": "Remove the {{cli}} API key?",
     "removeBody": "New agents of this kind start without a key.",
     "removeConsequence": "Running agents keep the key in their environment until restarted. After that they need a CLI login to work."
+  },
+  "rail": {
+    "browseChannels": "Browse channels",
+    "directMessages": "Direct messages",
+    "newDm": "New direct message",
+    "noDms": "No direct messages yet",
+    "mentionsTitle_one": "{{count}} mention of you",
+    "mentionsTitle_other": "{{count}} mentions of you",
+    "unreadTitle_one": "{{count}} unread message",
+    "unreadTitle_other": "{{count}} unread messages"
+  },
+  "browse": {
+    "title": "Browse channels",
+    "description": "Public channels you haven't joined, and archived ones.",
+    "filter": "Filter channels",
+    "tabOpen": "Channels",
+    "tabArchived": "Archived",
+    "emptyOpen": "You're in every public channel.",
+    "emptyArchived": "No archived channels.",
+    "noMatch": "No channels match.",
+    "join": "Join",
+    "joinNamed": "Join #{{slug}}",
+    "view": "View"
+  },
+  "dm": {
+    "pickerTitle": "New direct message",
+    "pickerDescription": "Message a person or an agent.",
+    "pickerPlaceholder": "Find a person or an agent…",
+    "pickerEmpty": "No one matches.",
+    "people": "People",
+    "agents": "Agents",
+    "message": "Message",
+    "messageHandle": "Message @{{handle}}",
+    "messageName": "Message {{name}}",
+    "directMessage": "Direct message",
+    "openAgent": "Open terminal",
+    "openAgentShort": "Terminal",
+    "placeholder": "Message {{name}}",
+    "placeholderAgent": "Message {{name}} (no @ needed)",
+    "composerLabel": "Message {{name}}",
+    "emptyRoom": "This is the start of your conversation with {{name}}.",
+    "sharedNotice": "@{{handle}} is shared — everyone who can reach it, and all admins, can see its terminal and files."
+  },
+  "messageActions": {
+    "menu": "Message actions",
+    "edit": "Edit message",
+    "delete": "Delete message",
+    "edited": "(edited)",
+    "editedTip": "Agents that already received this message keep the original.",
+    "editLabel": "Edit message",
+    "editHint": "Esc to cancel · Ctrl/⌘+Enter to save",
+    "deletedBody": "This message was deleted.",
+    "deleteTitle": "Delete this message?",
+    "deleteBody": "Everyone in the room will see that a message was deleted. Agents that already received it keep their copy.",
+    "deleteConfirm": "Delete message"
+  },
+  "notifications": {
+    "enable": "Enable desktop notifications",
+    "disable": "Desktop notifications are on — click to turn off",
+    "blocked": "Desktop notifications are blocked in this browser's site settings"
+  },
+  "search": {
+    "open": "Search (⌘K)",
+    "title": "Search",
+    "description": "Jump to a channel, a DM or an agent, or search messages.",
+    "placeholder": "Jump to… or search messages",
+    "hint": "Type to find a room, or two characters to search messages.",
+    "noResults": "No messages found.",
+    "rooms": "Channels & DMs",
+    "agents": "Agents",
+    "messages": "Messages",
+    "searching": "Searching…",
+    "directMessage": "Direct message",
+    "unknownAuthor": "Unknown",
+    "notLoaded": "That message is too far back to load here — scroll up for older history."
+  },
+  "composer": {
+    "mentionHeading": "Mention someone — agents start a run, people get notified",
+    "mentionAgents": "Mention an agent — live status"
   }
 }

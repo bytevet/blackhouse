@@ -37,6 +37,26 @@ export type ChannelStreamEvent =
       channelId: string;
       dispatchId: string;
       status: string;
+    }
+  // The three below arrive on `user:<me>`, which the server adds to every
+  // connection on its own; a client cannot ask for a `user:` topic.
+  | {
+      topic: string;
+      type: "channel.activity";
+      channelId: string;
+      seq: number;
+      authorUserId: string | null;
+      mentionsYou?: boolean;
+    }
+  | { topic: string; type: "channel.read"; channelId: string; seq: number }
+  | {
+      topic: string;
+      type: "notify";
+      channelId: string;
+      messageId: string;
+      reason: "dm" | "mention";
+      title: string;
+      preview: string;
     };
 
 const EVENT_TYPES = [
@@ -51,6 +71,9 @@ const EVENT_TYPES = [
   "agent.removed",
   "run.updated",
   "dispatch.updated",
+  "channel.activity",
+  "channel.read",
+  "notify",
 ] as const;
 
 export interface ChannelStream {

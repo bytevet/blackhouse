@@ -8,14 +8,24 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useNavigate } from "react-router";
+import { useTranslation } from "react-i18next";
 import { useChannelStream, type ChannelStreamEvent } from "@/hooks/use-channel-stream";
 import { useResource } from "@/hooks/use-resource";
 import {
   createChannel as createChannelRequest,
   fetchAgents,
+  fetchChannel,
   fetchChannels,
+  fetchDmCandidates,
+  joinChannel as joinChannelRequest,
+  markChannelRead,
+  openDm as openDmRequest,
   type CreateChannelInput,
+  type DmCandidatePerson,
 } from "@/components/channel/channel-api";
+import { currentPermission, readOptIn, shouldNotify } from "@/lib/notify";
+import { applyActivity, applyRead, attentionTotal, documentTitle } from "./unread";
 import {
   mapAgent,
   mapChannel,
@@ -71,6 +81,25 @@ export interface WorkspaceData {
   /** Re-fetch the channel list and roster — the retry for a rail that failed. */
   reload: () => void;
 
+  /**
+   * Every other person in the workspace, from `GET /api/dms/candidates`. The
+   * transcript names authors from it and the composer offers `@username`.
+   */
+  people: DmCandidatePerson[];
+
+  /**
+   * Tell the provider which room is on screen. A `channel.activity` frame for
+   * that room (while the tab is visible) is not counted as unread, because the
+   * page is about to mark it read; a `notify` frame for it is not shown.
+   */
+  setActiveChannel: (channelId: string | null) => void;
+  /** Move this person's read cursor in a room and clear its badge locally. */
+  markRead: (channelId: string, seq?: number) => void;
+  /** Open (get or create) a DM and navigate to it. */
+  openDm: (target: { userId: string } | { agentId: string }) => Promise<void>;
+  /** Join a public channel from "Browse channels" and open it. */
+  joinChannel: (slug: string) => Promise<boolean>;
+
   /** Last workspace-level write failure, for the shell to surface. */
   actionError: string | null;
   clearActionError: () => void;
@@ -87,8 +116,17 @@ type StreamHandler = (event: ChannelStreamEvent) => void;
 const WorkspaceContext = createContext<WorkspaceData | null>(null);
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
+  const navigate = useNavigate();
+  const { t } = useTranslation();
   const channelsResource = useResource<ChannelRow[]>((signal) => fetchChannels(signal), []);
   const agentsResource = useResource<AgentRow[]>((signal) => fetchAgents(signal), []);
+  const peopleResource = useResource((signal) => fetchDmCandidates(signal), []);
+  const people = useMemo(() => peopleResource.data?.people ?? [], [peopleResource.data]);
+
+  /** The room on screen, by id. A ref: nothing renders from it. */
+  const activeChannelRef = useRef<string | null>(null);
+  /** Mirrors `channelRows` for the stream handler, which must stay stable. */
+  const rowsRef = useRef<ChannelRow[]>([]);
 
   const [channelRows, setChannelRows] = useState<ChannelRow[]>([]);
   const [agents, setAgents] = useState<AgentView[]>([]);
@@ -96,6 +134,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (channelsResource.data) setChannelRows(channelsResource.data);
   }, [channelsResource.data]);
+
+  rowsRef.current = channelRows;
+
+  // `(3) Blackhouse` — mentions plus unread DMs, the things addressed to you.
+  const attention = attentionTotal(channelRows);
+  const baseTitle = t("brand.title");
+  useEffect(() => {
+    document.title = documentTitle(baseTitle, attention);
+  }, [attention, baseTitle]);
 
   useEffect(() => {
     if (agentsResource.data) setAgents(agentsResource.data.map(mapAgent));
@@ -136,6 +183,48 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   // adding a subscriber never rebuilds the connection.
   const reloadRef = useRef<() => void>(() => {});
   const reloadChannelsRef = useRef<() => void>(() => {});
+
+  /**
+   * A `notify` frame → maybe a desktop notification. The decision is the pure
+   * `shouldNotify`; this is only the side effect. Never prompts — the opt-in
+   * control is the one place that asks for permission.
+   */
+  const notifyRef = useRef<(event: Extract<ChannelStreamEvent, { type: "notify" }>) => void>(
+    () => {},
+  );
+  notifyRef.current = (event) => {
+    const show = shouldNotify({
+      optedIn: readOptIn(),
+      permission: currentPermission(),
+      documentVisible: document.visibilityState === "visible",
+      activeChannelId: activeChannelRef.current,
+      channelId: event.channelId,
+    });
+    if (!show) return;
+    try {
+      const note = new window.Notification(event.title, {
+        body: event.preview,
+        tag: event.channelId,
+      });
+      note.onclick = () => {
+        window.focus();
+        note.close();
+        const known = rowsRef.current.find((row) => row.id === event.channelId);
+        if (known) {
+          navigate(`/channels/${known.slug}`);
+          return;
+        }
+        // A DM opened a moment ago may not be in the list yet; the channel
+        // routes accept an id as well as a slug.
+        fetchChannel(event.channelId)
+          .then((row) => navigate(`/channels/${row.slug}`))
+          .catch(() => navigate(`/channels/${event.channelId}`));
+      };
+    } catch {
+      // Some browsers (Android Chrome) only allow notifications from a service
+      // worker and throw here. The badge still carries the news.
+    }
+  };
 
   const onEvent = useCallback((event: ChannelStreamEvent) => {
     // The roster is this module's state, so it is updated here rather than
@@ -184,6 +273,33 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       case "channel.deleted":
         setChannelRows((prev) => prev.filter((row) => row.id !== event.channelId));
         break;
+
+      case "channel.members":
+        // Someone joined or left the open room — possibly this person from
+        // another tab, which changes what the rail lists.
+        reloadChannelsRef.current();
+        break;
+
+      case "channel.activity": {
+        const open = document.visibilityState === "visible" ? activeChannelRef.current : null;
+        const result = applyActivity(rowsRef.current, event, open);
+        rowsRef.current = result.rows;
+        setChannelRows(result.rows);
+        if (result.stale) reloadChannelsRef.current();
+        break;
+      }
+
+      case "channel.read": {
+        const result = applyRead(rowsRef.current, event);
+        rowsRef.current = result.rows;
+        setChannelRows(result.rows);
+        if (result.stale) reloadChannelsRef.current();
+        break;
+      }
+
+      case "notify":
+        notifyRef.current(event);
+        break;
     }
 
     // Every frame still reaches the rooms: an agent going idle is roster state
@@ -221,10 +337,80 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const reloadChannels = channelsResource.reload;
   const reloadAgents = agentsResource.reload;
+  const reloadPeople = peopleResource.reload;
   const reload = useCallback(() => {
     reloadChannels();
     reloadAgents();
-  }, [reloadChannels, reloadAgents]);
+    reloadPeople();
+  }, [reloadChannels, reloadAgents, reloadPeople]);
+
+  const setActiveChannel = useCallback((channelId: string | null) => {
+    activeChannelRef.current = channelId;
+  }, []);
+
+  /** Last seq posted per room, so a re-render does not re-post the same read. */
+  const postedReads = useRef(new Map<string, number>());
+
+  const markRead = useCallback((channelId: string, seq?: number) => {
+    const known = postedReads.current.get(channelId);
+    if (seq !== undefined && known !== undefined && known >= seq) return;
+    if (seq !== undefined) postedReads.current.set(channelId, seq);
+    // Clear the badge now; the server's `channel.read` frame confirms it.
+    const local = applyRead(rowsRef.current, {
+      channelId,
+      seq: seq ?? Number.MAX_SAFE_INTEGER,
+    });
+    rowsRef.current = local.rows;
+    setChannelRows(local.rows);
+    markChannelRead(channelId, seq).catch(() => {
+      postedReads.current.delete(channelId);
+    });
+  }, []);
+
+  /** Pull the list now and wait for it — used before navigating to a new room. */
+  const refreshChannelsNow = useCallback(async () => {
+    try {
+      const rows = await fetchChannels();
+      rowsRef.current = rows;
+      setChannelRows(rows);
+    } catch {
+      reloadChannels();
+    }
+  }, [reloadChannels]);
+
+  const openDm = useCallback(
+    async (target: { userId: string } | { agentId: string }) => {
+      setActionError(null);
+      try {
+        const dm = await openDmRequest(target);
+        // The rail and the header both name the peer from the list row, so it
+        // has to be there before the room opens.
+        if (dm.created || !rowsRef.current.some((row) => row.id === dm.id)) {
+          await refreshChannelsNow();
+        }
+        navigate(`/channels/${dm.slug}`);
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [navigate, refreshChannelsNow],
+  );
+
+  const joinChannel = useCallback(
+    async (slug: string) => {
+      setActionError(null);
+      try {
+        await joinChannelRequest(slug);
+        await refreshChannelsNow();
+        navigate(`/channels/${slug}`);
+        return true;
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : String(err));
+        return false;
+      }
+    },
+    [navigate, refreshChannelsNow],
+  );
   reloadRef.current = reloadAgents;
   reloadChannelsRef.current = reloadChannels;
 
@@ -242,6 +428,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       createChannel,
       applyChannel,
       reload,
+      people,
+      setActiveChannel,
+      markRead,
+      openDm,
+      joinChannel,
       actionError,
       clearActionError: () => setActionError(null),
       attach,
@@ -257,6 +448,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       createChannel,
       applyChannel,
       reload,
+      people,
+      setActiveChannel,
+      markRead,
+      openDm,
+      joinChannel,
       actionError,
       attach,
     ],

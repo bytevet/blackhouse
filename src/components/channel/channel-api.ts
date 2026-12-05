@@ -52,6 +52,84 @@ export function fetchChannels(signal?: AbortSignal): Promise<ChannelRow[]> {
   return request<ChannelRow[]>("/api/channels", { signal });
 }
 
+/** Archived rooms, for the "Browse channels" dialog. */
+export function fetchArchivedChannels(signal?: AbortSignal): Promise<ChannelRow[]> {
+  return request<ChannelRow[]>("/api/channels?archived=1", { signal });
+}
+
+/**
+ * Move the read cursor forward (default: the newest message). Reading a public
+ * channel you have not joined joins it.
+ */
+export function markChannelRead(key: string, seq?: number): Promise<{ ok: boolean; seq: number }> {
+  return request(`/api/channels/${encodeURIComponent(key)}/read`, {
+    method: "POST",
+    ...json(seq === undefined ? {} : { seq }),
+  });
+}
+
+/** Join a public channel, caught up to now. */
+export function joinChannel(key: string): Promise<{ ok: boolean }> {
+  return request(`/api/channels/${encodeURIComponent(key)}/join`, { method: "POST", ...json({}) });
+}
+
+// --- Direct messages --------------------------------------------------------
+
+export interface DmCandidatePerson {
+  id: string;
+  name: string;
+  username: string | null;
+}
+
+export interface DmCandidateAgent {
+  id: string;
+  handle: string;
+  displayName: string;
+  status: string;
+  activity: string;
+}
+
+export interface DmCandidates {
+  people: DmCandidatePerson[];
+  agents: DmCandidateAgent[];
+}
+
+/** Everyone you could DM: every other person, and every live agent. */
+export function fetchDmCandidates(signal?: AbortSignal): Promise<DmCandidates> {
+  return request<DmCandidates>("/api/dms/candidates", { signal });
+}
+
+/** Get or create the DM with one person or one agent. */
+export function openDm(
+  target: { userId: string } | { agentId: string },
+): Promise<{ id: string; slug: string; created: boolean }> {
+  return request("/api/dms", { method: "POST", ...json(target) });
+}
+
+// --- Search -------------------------------------------------------------------
+
+export interface SearchResult {
+  id: string;
+  seq: number | string;
+  channelId: string;
+  channelSlug: string;
+  channelKind: "channel" | "dm";
+  authorKind: "user" | "agent" | "system";
+  authorName: string | null;
+  createdAt: string;
+  /** Plain text with `<mark>…</mark>` around hits. Never rendered as HTML. */
+  snippet: string;
+}
+
+export function searchMessages(
+  q: string,
+  options: { channelId?: string; signal?: AbortSignal } = {},
+): Promise<{ results: SearchResult[] }> {
+  const query = new URLSearchParams({ q });
+  if (options.channelId) query.set("channel", options.channelId);
+  return request(`/api/search?${query}`, options.signal ? { signal: options.signal } : {});
+}
+
 /** `viewer` on `GET /api/channels/:key` — what the signed-in user may do here. */
 export interface ChannelViewer {
   isMember: boolean;
@@ -254,6 +332,30 @@ export function postMessage(
     method: "POST",
     ...json(input),
   });
+}
+
+/** Edit your own text message. Agents that already received it keep the original. */
+export function editMessage(key: string, messageId: string, body: string): Promise<MessageRow> {
+  return request<MessageRow>(
+    `/api/channels/${encodeURIComponent(key)}/messages/${encodeURIComponent(messageId)}`,
+    { method: "PATCH", ...json({ body }) },
+  );
+}
+
+/** Delete a message — your own, or anyone's as an admin. Leaves a tombstone. */
+export function deleteMessage(key: string, messageId: string): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    `/api/channels/${encodeURIComponent(key)}/messages/${encodeURIComponent(messageId)}`,
+    { method: "DELETE" },
+  );
+}
+
+/** Take back a still-queued run. 409 once it has been delivered. */
+export function cancelQueuedRun(key: string, runId: string): Promise<unknown> {
+  return request(
+    `/api/channels/${encodeURIComponent(key)}/runs/${encodeURIComponent(runId)}/cancel`,
+    { method: "POST", ...json({}) },
+  );
 }
 
 // --- Agents & dispatches --------------------------------------------------

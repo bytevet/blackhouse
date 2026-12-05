@@ -5,7 +5,10 @@ import { useStreamTopic, useWorkspace } from "@/components/workspace/workspace-c
 import { useResource } from "@/hooks/use-resource";
 import {
   approveDispatch as approveDispatchRequest,
+  cancelQueuedRun,
+  deleteMessage as deleteMessageRequest,
   denyDispatch as denyDispatchRequest,
+  editMessage as editMessageRequest,
   fetchChannel,
   fetchChannelArtifacts,
   type ChannelViewer,
@@ -115,6 +118,20 @@ export interface ChannelData {
   reloadDetail: () => void;
   /** Merge a row a write just returned, without waiting for the refetch. */
   applyDetail: (row: ChannelRow & { isArchived?: boolean }) => void;
+
+  /** Highest `seq` loaded — what "read up to here" means for this room. */
+  newestSeq: number;
+  /** Edit your own text message. Resolves false (with `actionError`) on failure. */
+  editMessage: (messageId: string, body: string) => Promise<boolean>;
+  /** Delete a message — yours, or anyone's as an admin. */
+  deleteMessage: (messageId: string) => Promise<boolean>;
+  /**
+   * Page back until `messageId` is loaded, at most `maxPages` pages. Resolves
+   * whether it is now in the transcript — for opening a search hit.
+   */
+  ensureMessage: (messageId: string, maxPages?: number) => Promise<boolean>;
+  /** Take back a still-queued run and drop its chip. */
+  cancelQueued: (runId: string) => Promise<void>;
 }
 
 export function useChannelData(slug: string, currentUser: UserView | null): ChannelData {
@@ -128,6 +145,13 @@ export function useChannelData(slug: string, currentUser: UserView | null): Chan
   // The roster, for the queued chip's handle and the transcript's authorship.
   const agents = workspace.agents;
   const applyChannel = workspace.applyChannel;
+  // Authors by id. The users list is admin-only, so the DM candidates (every
+  // other person, to anyone signed in) are what names a human author.
+  const people = workspace.people;
+  const users = useMemo<Record<string, UserView>>(
+    () => Object.fromEntries(people.map((p) => [p.id, { id: p.id, name: p.name }])),
+    [people],
+  );
 
   const detailResource = useResource((signal) => fetchChannel(slug, signal), [slug]);
 
@@ -136,9 +160,23 @@ export function useChannelData(slug: string, currentUser: UserView | null): Chan
 
   const channel = useMemo<ChannelView | null>(() => {
     // The detail response is authoritative (it carries the member list); the
-    // list response is what makes the header render before it lands.
-    if (detail && detail.slug === slug) return mapChannel(detail, counts);
-    return channelRows.find((c) => c.slug === slug) ?? null;
+    // list response is what makes the header render before it lands, and it
+    // alone carries the rail's fields — the badges and a DM's peer.
+    const listed = channelRows.find((c) => c.slug === slug) ?? null;
+    if (detail && detail.slug === slug) {
+      const mapped = mapChannel(detail, counts);
+      return listed
+        ? {
+            ...mapped,
+            peer: listed.peer,
+            joined: listed.joined,
+            unreadCount: listed.unreadCount,
+            mentionCount: listed.mentionCount,
+            hasMention: listed.hasMention,
+          }
+        : mapped;
+    }
+    return listed;
   }, [detail, slug, counts, channelRows]);
 
   const channelId = channel?.id ?? null;
@@ -558,12 +596,106 @@ export function useChannelData(slug: string, currentUser: UserView | null): Chan
       messages: [...rows, ...optimistic],
       agents,
       currentUser,
+      users,
       dispatches,
       runs,
       artifacts,
       queued,
     });
-  }, [rows, pending, currentUser, agents, dispatches, runs, artifacts, queued]);
+  }, [rows, pending, currentUser, users, agents, dispatches, runs, artifacts, queued]);
+
+  const newestSeq = useMemo(
+    () => rows.reduce((max, row) => Math.max(max, Number(row.seq) || 0), 0),
+    [rows],
+  );
+
+  const editMessage = useCallback(
+    async (messageId: string, body: string): Promise<boolean> => {
+      setActionError(null);
+      try {
+        const updated = await editMessageRequest(slug, messageId, body);
+        mergeRows([updated]);
+        return true;
+      } catch (err) {
+        setActionError(errorText(err));
+        return false;
+      }
+    },
+    [slug, mergeRows],
+  );
+
+  const deleteMessage = useCallback(
+    async (messageId: string): Promise<boolean> => {
+      setActionError(null);
+      try {
+        await deleteMessageRequest(slug, messageId);
+        // The tombstone, now — the `message.updated` frame confirms it.
+        setRows((prev) =>
+          prev.map((row) =>
+            row.id === messageId
+              ? { ...row, body: null, deletedAt: new Date().toISOString() }
+              : row,
+          ),
+        );
+        return true;
+      } catch (err) {
+        setActionError(errorText(err));
+        return false;
+      }
+    },
+    [slug],
+  );
+
+  // The loaded rows and cursor, for `ensureMessage`'s loop, which must see each
+  // page's result before asking for the next.
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const cursorRef = useRef(cursor);
+  cursorRef.current = cursor;
+
+  const cancelQueued = useCallback(
+    async (runId: string) => {
+      setActionError(null);
+      try {
+        await cancelQueuedRun(slug, runId);
+        setRuns((prev) => ({
+          ...prev,
+          [runId]: { ...prev[runId], id: runId, status: "cancelled" },
+        }));
+        setQueued((prev) => {
+          const next: Record<string, QueuedView> = {};
+          for (const [messageId, view] of Object.entries(prev)) {
+            if (view.runId !== runId) next[messageId] = view;
+          }
+          return next;
+        });
+      } catch (err) {
+        setActionError(errorText(err));
+      }
+    },
+    [slug],
+  );
+
+  const ensureMessage = useCallback(
+    async (messageId: string, maxPages = 10): Promise<boolean> => {
+      const mine = generation.current;
+      if (rowsRef.current.some((row) => row.id === messageId)) return true;
+      let next = cursorRef.current;
+      for (let page = 0; page < maxPages && next; page += 1) {
+        const result = await fetchMessages(slug, { limit: PAGE_SIZE, before: next }).catch(
+          () => null,
+        );
+        if (!result || mine !== generation.current) return false;
+        mergeRows(result.messages);
+        next = result.nextCursor;
+        setCursor(result.nextCursor);
+        setHasMore(result.hasMore);
+        if (result.messages.some((row) => row.id === messageId)) return true;
+      }
+      return false;
+    },
+    [slug, mergeRows],
+  );
 
   return {
     channel,
@@ -599,6 +731,11 @@ export function useChannelData(slug: string, currentUser: UserView | null): Chan
     viewer: detail?.slug === slug ? (detail.viewer ?? null) : null,
     isArchived: detail?.slug === slug ? Boolean(detail.isArchived) : false,
     reloadDetail: detailResource.reload,
+    newestSeq,
+    editMessage,
+    deleteMessage,
+    ensureMessage,
+    cancelQueued,
     applyDetail: useCallback(
       (row: ChannelRow & { isArchived?: boolean }) => {
         applyChannel(row);

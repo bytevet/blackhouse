@@ -1,8 +1,20 @@
 import { useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { ActivityPill } from "./activity-pill";
-import { AgentAvatar } from "./agent-avatar";
+import { AgentAvatar, UserAvatar } from "./agent-avatar";
 import type { AgentView } from "./types";
+
+/** A person the composer can name: `@username` notifies them. */
+export interface MentionPerson {
+  id: string;
+  name: string;
+  username: string;
+}
+
+/** One row of the listbox — an agent (starts a run) or a person (notifies). */
+export type MentionOption =
+  | { kind: "agent"; id: string; handle: string; agent: AgentView }
+  | { kind: "person"; id: string; handle: string; person: MentionPerson };
 
 /**
  * The `@mention` listbox.
@@ -20,7 +32,8 @@ import type { AgentView } from "./types";
  */
 export function MentionAutocomplete({
   id,
-  agents,
+  options,
+  heading,
   activeIndex,
   onPick,
   onHover,
@@ -28,9 +41,11 @@ export function MentionAutocomplete({
 }: {
   /** Shared with the textarea's `aria-controls`. */
   id: string;
-  agents: AgentView[];
+  options: MentionOption[];
+  /** The listbox's caption. */
+  heading: string;
   activeIndex: number;
-  onPick: (agent: AgentView) => void;
+  onPick: (option: MentionOption) => void;
   onHover: (index: number) => void;
   onClose: () => void;
 }) {
@@ -48,26 +63,26 @@ export function MentionAutocomplete({
     listRef.current?.children[activeIndex]?.scrollIntoView?.({ block: "nearest" });
   }, [activeIndex]);
 
-  if (agents.length === 0) return null;
+  if (options.length === 0) return null;
 
   return (
     <div className="absolute bottom-full left-0 z-10 mb-2 w-[min(340px,100%)] overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-md">
       <div className="border-b px-3 py-2 text-[10.5px] tracking-wide text-muted-foreground uppercase">
-        Mention an agent — live status
+        {heading}
       </div>
       <ul
         ref={listRef}
         id={id}
         role="listbox"
-        aria-label="Agents"
+        aria-label={heading}
         className="max-h-64 overflow-y-auto"
       >
-        {agents.map((agent, index) => {
+        {options.map((option, index) => {
           const active = index === activeIndex;
           return (
             <li
-              key={agent.id}
-              id={`${id}-opt-${agent.id}`}
+              key={`${option.kind}:${option.id}`}
+              id={`${id}-opt-${option.kind}-${option.id}`}
               role="option"
               aria-selected={active}
               onMouseEnter={() => onHover(index)}
@@ -75,19 +90,31 @@ export function MentionAutocomplete({
               // focus before the pick is applied, or the caret jumps.
               onMouseDown={(event) => {
                 event.preventDefault();
-                onPick(agent);
+                onPick(option);
               }}
               className={cn(
                 "flex cursor-pointer items-center gap-2.5 px-3 py-2",
                 active && "bg-muted",
               )}
             >
-              <AgentAvatar agent={agent} size={26} surface="ring-popover" />
-              <span className="shrink-0 text-sm font-semibold">@{agent.handle}</span>
-              <ActivityPill activity={agent.activity} size="sm" />
-              <span className="ml-auto max-w-32 truncate text-xs text-muted-foreground">
-                {agent.statusLine ?? agent.status}
-              </span>
+              {option.kind === "agent" ? (
+                <>
+                  <AgentAvatar agent={option.agent} size={26} surface="ring-popover" />
+                  <span className="shrink-0 text-sm font-semibold">@{option.handle}</span>
+                  <ActivityPill activity={option.agent.activity} size="sm" />
+                  <span className="ml-auto max-w-32 truncate text-xs text-muted-foreground">
+                    {option.agent.statusLine ?? option.agent.status}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <UserAvatar name={option.person.name} size={26} />
+                  <span className="shrink-0 text-sm font-semibold">@{option.handle}</span>
+                  <span className="ml-auto max-w-40 truncate text-xs text-muted-foreground">
+                    {option.person.name}
+                  </span>
+                </>
+              )}
             </li>
           );
         })}

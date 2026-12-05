@@ -61,6 +61,10 @@ export interface MessageRow {
   requestId?: string | null;
   runId?: string | null;
   createdAt: WireDate;
+  /** Set when the author edited the text. Agents that already received it keep the original. */
+  editedAt?: WireDate | null;
+  /** A tombstone: `body` is null and the row stays so the transcript keeps its shape. */
+  deletedAt?: WireDate | null;
 }
 
 /** An `agents` row as `GET /api/agents` returns it (never with `agentToken`). */
@@ -73,7 +77,16 @@ export interface AgentRow {
   statusLine?: string | null;
 }
 
-/** A `channels` row. */
+/** The other end of a DM, as `GET /api/channels` names it. */
+export type DmPeer =
+  | { kind: "user"; id: string; name: string; username: string | null }
+  | { kind: "agent"; id: string; handle: string; displayName: string };
+
+/**
+ * A `channels` row, plus what the list endpoint adds for the rail. Everything
+ * past `isPrivate` is optional because write responses (create, rename) return
+ * the bare row.
+ */
 export interface ChannelRow {
   id: string;
   slug: string;
@@ -83,6 +96,16 @@ export interface ChannelRow {
   gitBranch?: string | null;
   autoApproveDispatch: boolean;
   isPrivate: boolean;
+  kind?: "channel" | "dm";
+  /** False for a public channel listed for "Browse channels" but not joined. */
+  joined?: boolean;
+  unreadCount?: number;
+  /** Mentions of you since your cursor; in a DM, every unread message. */
+  mentionCount?: number;
+  lastReadSeq?: number;
+  peer?: DmPeer | null;
+  /** Client-side only: the newest seq a `channel.activity` frame reported. */
+  latestSeq?: number;
 }
 
 /** A `channel_members` row as `GET /api/channels/:key` returns it. */
@@ -256,9 +279,8 @@ export function memberCounts(members: ChannelMemberRow[] | null | undefined): {
 /**
  * A `channels` row → the sidebar/header view.
  *
- * `unreadCount` / `hasMention` are placeholders until the server derives them
- * from `channel_members.last_read_at`; they are passed in rather than invented
- * here so this function never *guesses* a badge.
+ * Badges come from the row (the server derives them from the read cursor);
+ * `extra` overrides, for a detail response that carries member counts.
  */
 export function mapChannel(
   row: ChannelRow,
@@ -266,6 +288,7 @@ export function mapChannel(
     Pick<ChannelView, "unreadCount" | "hasMention" | "humanCount" | "agentCount">
   > = {},
 ): ChannelView {
+  const mentionCount = row.mentionCount ?? 0;
   return {
     id: row.id,
     slug: row.slug,
@@ -275,8 +298,12 @@ export function mapChannel(
     gitBranch: row.gitBranch ?? null,
     autoApproveDispatch: row.autoApproveDispatch,
     isPrivate: row.isPrivate,
-    unreadCount: extra.unreadCount ?? 0,
-    hasMention: extra.hasMention ?? false,
+    kind: row.kind ?? "channel",
+    joined: row.joined ?? true,
+    peer: row.peer ?? null,
+    unreadCount: extra.unreadCount ?? row.unreadCount ?? 0,
+    mentionCount,
+    hasMention: extra.hasMention ?? mentionCount > 0,
     humanCount: extra.humanCount ?? 0,
     agentCount: extra.agentCount ?? 0,
   };
@@ -499,6 +526,9 @@ export function mapTranscript(input: MapTranscriptInput): TranscriptEntry[] {
         author: userFor(message.authorUserId),
         body: message.body ?? "",
         queued: queued[message.id],
+        editedAt: message.editedAt ? toDate(message.editedAt) : null,
+        deleted: Boolean(message.deletedAt),
+        mentionedUserIds: mentionedUserIdsOf(message),
       });
     } else {
       // `authorKind='system'` with `kind='text'` — the quiet line is the only
@@ -509,6 +539,12 @@ export function mapTranscript(input: MapTranscriptInput): TranscriptEntry[] {
 
   flush();
   return entries;
+}
+
+/** `metadata.mentionedUserIds`, defensively — metadata is free-form JSON. */
+function mentionedUserIdsOf(message: MessageRow): string[] {
+  const ids = (message.metadata ?? {}).mentionedUserIds;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
 }
 
 /** Group identity for consecutive event rows. A null `runId` groups with nothing. */
@@ -593,7 +629,7 @@ function dispatchFor(
   return {
     id: dispatchId,
     fromHandle: handle(row?.fromAgentId ?? message.authorAgentId),
-    toHandle: handle(row?.toAgentId),
+    toHandle: handle(row?.toAgentId ?? (str(meta.toAgentId) || null)),
     prompt: row?.prompt ?? message.body ?? "",
     approvedPrompt: row?.approvedPrompt ?? null,
     status,

@@ -1,9 +1,13 @@
 import type { ReactElement, ReactNode } from "react";
 import { Link, useLocation } from "react-router";
+import { useTranslation } from "react-i18next";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
+  BubbleChatIcon,
+  CompassIcon,
   LockIcon,
   PlusSignIcon,
+  Search01Icon,
   Settings01Icon,
   SidebarLeftIcon,
 } from "@hugeicons/core-free-icons";
@@ -11,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { NotificationsToggle } from "@/components/workspace/notifications-toggle";
 import { cn } from "@/lib/utils";
 import { ActivityPill } from "./activity-pill";
 import { AgentAvatar, UserAvatar } from "./agent-avatar";
@@ -46,6 +51,10 @@ export function ChannelSidebar({
   canCreateAgent = false,
   onToggleCollapsed,
   onCreateChannel,
+  onBrowseChannels,
+  onNewDm,
+  onMessageAgent,
+  onOpenSearch,
   onNavigate,
   onClose,
 }: {
@@ -70,18 +79,36 @@ export function ChannelSidebar({
   canCreateAgent?: boolean;
   onToggleCollapsed?: () => void;
   onCreateChannel: () => void;
+  /** Opens the dialog of public channels you have not joined, and archived ones. */
+  onBrowseChannels?: () => void;
+  /** Opens the DM picker. */
+  onNewDm?: () => void;
+  /** Opens (or creates) the DM with one agent. */
+  onMessageAgent?: (agent: AgentView) => void;
+  /** Opens the ⌘K palette. */
+  onOpenSearch?: () => void;
   /** Called after any rail link is followed — closes the drawer on narrow. */
   onNavigate?: () => void;
   /** Set on narrow viewports, where the sidebar is a drawer. */
   onClose?: () => void;
 }) {
+  const { t } = useTranslation();
   // What the create-agent dialog should leave on screen behind it.
   const createAgentState = { backgroundLocation: useLocation() };
+
+  // The rail lists rooms you are in. Public channels you have not joined are
+  // still in `channels` — "Browse channels" offers them.
+  const joined = channels.filter((c) => c.kind === "channel" && c.joined);
+  const dms = channels.filter((c) => c.kind === "dm");
+  const agentsById = new Map(agents.map((a) => [a.id, a]));
 
   if (collapsed) {
     return (
       <CollapsedRail
-        channels={channels}
+        channels={joined}
+        dms={dms}
+        agentsById={agentsById}
+        onOpenSearch={onOpenSearch}
         activeSlug={activeSlug}
         agents={agents}
         activeAgentId={activeAgentId}
@@ -113,6 +140,19 @@ export function ChannelSidebar({
               break the rule across the top of the screen. */}
           <div className="mt-0.5 truncate text-xs text-muted-foreground">{workspace.tagline}</div>
         </div>
+        {onOpenSearch && (
+          <RailTip label={t("search.open")}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={onOpenSearch}
+              aria-label={t("search.open")}
+              className="text-muted-foreground hover:bg-sidebar-accent"
+            >
+              <HugeiconsIcon icon={Search01Icon} />
+            </Button>
+          </RailTip>
+        )}
         {onToggleCollapsed && (
           <RailTip label="Collapse sidebar">
             <Button
@@ -131,7 +171,7 @@ export function ChannelSidebar({
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2.5">
         <SectionHeading label="Channels" onAdd={onCreateChannel} addLabel="Create channel" first />
         <div className="flex flex-col gap-px">
-          {channels.map((channel) => (
+          {joined.map((channel) => (
             <ChannelRow
               key={channel.id}
               channel={channel}
@@ -145,8 +185,41 @@ export function ChannelSidebar({
           {!channelsError && channelsLoading && channels.length === 0 && (
             <RailNote>Loading channels…</RailNote>
           )}
-          {!channelsError && !channelsLoading && channels.length === 0 && (
+          {!channelsError && !channelsLoading && joined.length === 0 && (
             <RailNote>No channels yet</RailNote>
+          )}
+          {onBrowseChannels && (
+            <button
+              type="button"
+              onClick={onBrowseChannels}
+              className={cn(
+                "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-left text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                focusRing,
+              )}
+            >
+              <HugeiconsIcon icon={CompassIcon} className="size-3.5 flex-none" />
+              <span className="min-w-0 truncate">{t("rail.browseChannels")}</span>
+            </button>
+          )}
+        </div>
+
+        <SectionHeading
+          label={t("rail.directMessages")}
+          onAdd={onNewDm}
+          addLabel={onNewDm ? t("rail.newDm") : undefined}
+        />
+        <div className="flex flex-col gap-px">
+          {dms.map((dm) => (
+            <DmRow
+              key={dm.id}
+              dm={dm}
+              agent={dmAgent(dm, agentsById)}
+              active={dm.slug === activeSlug}
+              onNavigate={onNavigate}
+            />
+          ))}
+          {!channelsError && !channelsLoading && dms.length === 0 && (
+            <RailNote>{t("rail.noDms")}</RailNote>
           )}
         </div>
 
@@ -164,6 +237,7 @@ export function ChannelSidebar({
               agent={agent}
               active={agent.id === activeAgentId}
               onNavigate={onNavigate}
+              onMessage={onMessageAgent ? () => onMessageAgent(agent) : undefined}
             />
           ))}
           {agentsError && <RailNote tone="danger">Roster unavailable — {agentsError}</RailNote>}
@@ -190,6 +264,7 @@ export function ChannelSidebar({
           <div className="truncate text-xs font-semibold">{currentUser.name}</div>
           <div className="text-[11px] text-muted-foreground">{currentUser.role ?? "member"}</div>
         </div>
+        <NotificationsToggle />
         <ThemeToggle className="text-muted-foreground hover:bg-sidebar-accent" />
         <Button
           variant="ghost"
@@ -305,7 +380,9 @@ function ChannelRow({
         focusRing,
         active
           ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
-          : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+          : channel.unreadCount > 0
+            ? "font-semibold text-foreground hover:bg-sidebar-accent"
+            : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
       )}
     >
       {/*
@@ -330,24 +407,154 @@ function ChannelRow({
         )}
       </span>
       <span className="min-w-0 truncate">{channel.slug}</span>
-      {channel.unreadCount > 0 && (
-        <span
-          title={`${channel.unreadCount} unread`}
-          className="ml-auto rounded-full bg-primary px-1.5 text-xs text-primary-foreground"
-        >
-          {channel.unreadCount}
-        </span>
+      <RowBadges unread={channel.unreadCount} mentions={channel.mentionCount} />
+    </Link>
+  );
+}
+
+/**
+ * Unread and mention counts at the end of a row.
+ *
+ * A mention is addressed to you and gets the loud, destructive-toned badge
+ * with an `@`; plain unread conversation gets the quiet one. When both apply
+ * only the mention shows — it is the one that needs you.
+ */
+function RowBadges({ unread, mentions }: { unread: number; mentions: number }) {
+  const { t } = useTranslation();
+  if (mentions > 0) {
+    return (
+      <span
+        title={t("rail.mentionsTitle", { count: mentions })}
+        data-testid="mention-badge"
+        className="ml-auto flex-none rounded-full bg-destructive px-1.5 text-xs font-semibold text-white"
+      >
+        @{mentions > 99 ? "99+" : mentions}
+      </span>
+    );
+  }
+  if (unread > 0) {
+    return (
+      <span
+        title={t("rail.unreadTitle", { count: unread })}
+        data-testid="unread-badge"
+        className="ml-auto flex-none rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground"
+      >
+        {unread > 99 ? "99+" : unread}
+      </span>
+    );
+  }
+  return null;
+}
+
+/**
+ * The agent on the other end of a DM: the roster's live copy, or — when the
+ * roster no longer has it, because it was destroyed — a tile that says so.
+ * Undefined for a DM with a person.
+ */
+export function dmAgent(dm: ChannelView, roster: Map<string, AgentView>): AgentView | undefined {
+  const peer = dm.peer;
+  if (peer?.kind !== "agent") return undefined;
+  return (
+    roster.get(peer.id) ?? {
+      id: peer.id,
+      handle: peer.handle,
+      displayName: peer.displayName,
+      status: "destroyed",
+      activity: "unknown",
+      statusLine: null,
+    }
+  );
+}
+
+/** Display name for a DM: the person, or the agent's handle. */
+export function dmLabel(dm: ChannelView): string {
+  const peer = dm.peer;
+  if (!peer) return dm.name;
+  return peer.kind === "user" ? peer.name : `@${peer.handle}`;
+}
+
+/**
+ * One DM in the rail: the person's round avatar, or the agent's tile with its
+ * process dot — a DM with an agent is still a conversation with a live machine.
+ */
+function DmRow({
+  dm,
+  agent,
+  active,
+  onNavigate,
+}: {
+  dm: ChannelView;
+  /** The roster's live copy, when the peer is an agent. */
+  agent?: AgentView;
+  active: boolean;
+  onNavigate?: () => void;
+}) {
+  const unread = dm.unreadCount > 0;
+  const label = dmLabel(dm);
+  return (
+    <Link
+      to={`/channels/${dm.slug}`}
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "flex items-center gap-2 rounded-lg px-2 py-1",
+        focusRing,
+        active
+          ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
+          : unread
+            ? "font-semibold text-foreground hover:bg-sidebar-accent"
+            : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
       )}
-      {channel.hasMention && channel.unreadCount === 0 && (
-        <span title="You were mentioned" className="ml-auto text-xs text-destructive">
-          ●
-        </span>
+    >
+      {agent ? (
+        <AgentAvatar agent={agent} size={20} surface="ring-sidebar" />
+      ) : (
+        <UserAvatar name={label} size={20} />
       )}
+      <span className="min-w-0 truncate">{label}</span>
+      <RowBadges unread={dm.unreadCount} mentions={dm.mentionCount} />
     </Link>
   );
 }
 
 function AgentRow({
+  agent,
+  active,
+  onNavigate,
+  onMessage,
+}: {
+  agent: AgentView;
+  active?: boolean;
+  onNavigate?: () => void;
+  /** "Message @x" — a sibling of the link, never nested inside it. */
+  onMessage?: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="group/agent relative">
+      <AgentLink agent={agent} active={active} onNavigate={onNavigate} />
+      {onMessage && (
+        <Button
+          variant="outline"
+          size="icon-xs"
+          onClick={() => {
+            onNavigate?.();
+            onMessage();
+          }}
+          aria-label={t("dm.messageHandle", { handle: agent.handle })}
+          title={t("dm.messageHandle", { handle: agent.handle })}
+          // Hover/focus-revealed on pointer devices; always there on touch,
+          // where there is no hover to reveal it.
+          className="absolute top-2 right-2 bg-sidebar text-muted-foreground opacity-100 group-hover/agent:opacity-100 focus-visible:opacity-100 hover:bg-sidebar-accent pointer-fine:opacity-0"
+        >
+          <HugeiconsIcon icon={BubbleChatIcon} />
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function AgentLink({
   agent,
   active,
   onNavigate,
@@ -397,6 +604,9 @@ function AgentRow({
  */
 function CollapsedRail({
   channels,
+  dms,
+  agentsById,
+  onOpenSearch,
   activeSlug,
   agents,
   activeAgentId,
@@ -406,6 +616,9 @@ function CollapsedRail({
   onNavigate,
 }: {
   channels: ChannelView[];
+  dms: ChannelView[];
+  agentsById: Map<string, AgentView>;
+  onOpenSearch?: () => void;
   activeSlug: string | null;
   agents: AgentView[];
   activeAgentId: string | null;
@@ -414,6 +627,7 @@ function CollapsedRail({
   onExpand?: () => void;
   onNavigate?: () => void;
 }) {
+  const { t } = useTranslation();
   const createAgentState = { backgroundLocation: useLocation() };
 
   return (
@@ -428,6 +642,20 @@ function CollapsedRail({
           B
         </button>
       </RailTip>
+
+      {onOpenSearch && (
+        <RailTip label={t("search.open")}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={onOpenSearch}
+            aria-label={t("search.open")}
+            className="text-muted-foreground hover:bg-sidebar-accent"
+          >
+            <HugeiconsIcon icon={Search01Icon} />
+          </Button>
+        </RailTip>
+      )}
 
       <RailDivider />
 
@@ -461,6 +689,39 @@ function CollapsedRail({
                   {channel.isPrivate && <RailLock />}
                   {channel.unreadCount > 0 && <RailBadge count={channel.unreadCount} />}
                   {channel.hasMention && <RailMentionDot />}
+                </Link>
+              </RailTip>
+            );
+          })}
+
+          {dms.length > 0 && <RailDivider />}
+
+          {dms.map((dm) => {
+            const active = dm.slug === activeSlug;
+            const label = dmLabel(dm);
+            const agent = dmAgent(dm, agentsById);
+            return (
+              <RailTip
+                key={dm.id}
+                label={`${label}${dm.unreadCount ? ` · ${dm.unreadCount} unread` : ""}`}
+              >
+                <Link
+                  to={`/channels/${dm.slug}`}
+                  onClick={onNavigate}
+                  aria-label={label}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "relative grid size-9.5 flex-none place-items-center rounded-xl",
+                    focusRing,
+                    active && "bg-sidebar-accent",
+                  )}
+                >
+                  {agent ? (
+                    <AgentAvatar agent={agent} size={28} surface="ring-sidebar" />
+                  ) : (
+                    <UserAvatar name={label} size={28} />
+                  )}
+                  {dm.unreadCount > 0 && <RailBadge count={dm.unreadCount} />}
                 </Link>
               </RailTip>
             );
@@ -509,6 +770,7 @@ function CollapsedRail({
       </div>
 
       <div className="mt-auto flex flex-col items-center gap-2 pt-2">
+        <NotificationsToggle side="right" />
         <ThemeToggle className="text-muted-foreground hover:bg-sidebar-accent" />
         <RailTip label="Workspace settings">
           <Button

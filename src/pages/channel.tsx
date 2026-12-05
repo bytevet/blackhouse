@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate, useOutletContext, useParams } from "react-router";
+import { useLocation, useNavigate, useOutletContext, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { AlertCircleIcon, Archive01Icon } from "@hugeicons/core-free-icons";
+import { AlertCircleIcon, Archive01Icon, InformationCircleIcon } from "@hugeicons/core-free-icons";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { ChannelHeader, type ChannelManageAction } from "@/components/channel/channel-header";
+import {
+  ChannelHeader,
+  DmHeader,
+  type ChannelManageAction,
+} from "@/components/channel/channel-header";
 import { ChannelManageDialogs } from "@/components/channel/channel-manage-dialogs";
 import { Composer } from "@/components/channel/composer";
 import { MembersDialog } from "@/components/channel/members-dialog";
@@ -13,8 +17,14 @@ import { Transcript } from "@/components/channel/transcript";
 import {
   fetchChannel,
   fetchChannelMembers,
+  removeChannelMember,
   type ChannelMembers,
 } from "@/components/channel/channel-api";
+import type { MentionPerson } from "@/components/channel/mention-autocomplete";
+import { useDocumentVisible } from "@/hooks/use-document-visible";
+import { useIsAdmin } from "@/lib/use-role";
+import { SharedAgentNotice } from "@/components/channel/shared-agent-notice";
+import { dmAgent } from "@/components/channel/channel-sidebar";
 import { useStreamTopic } from "@/components/workspace/workspace-context";
 import type { DeliveryMode, UserView } from "@/components/channel/types";
 import { useChannelData } from "@/components/channel/use-channel-data";
@@ -49,7 +59,14 @@ export function ChannelPage() {
   const data = useChannelData(slug, currentUser);
   const { channel } = data;
   const navigate = useNavigate();
+  const location = useLocation();
   const { t } = useTranslation();
+  const isAdmin = useIsAdmin();
+  const isDm = channel?.kind === "dm";
+  const peer = channel?.peer ?? null;
+  const peerAgent = channel
+    ? dmAgent(channel, new Map(workspace.agents.map((a) => [a.id, a])))
+    : undefined;
   const [manage, setManage] = useState<ChannelManageAction | null>(null);
 
   const [draft, setDraft] = useState("");
@@ -61,6 +78,46 @@ export function ChannelPage() {
 
   const channelId = channel?.id ?? null;
   const reloadDetail = data.reloadDetail;
+
+  // --- Reading ------------------------------------------------------------
+
+  // The provider skips the unread bump for the room on screen, and suppresses
+  // its desktop notifications.
+  const { setActiveChannel, markRead } = workspace;
+  useEffect(() => {
+    setActiveChannel(channelId);
+    return () => setActiveChannel(null);
+  }, [channelId, setActiveChannel]);
+
+  // Read up to the newest message whenever it changes while you are looking —
+  // on open, as messages arrive, and when the tab comes back into view.
+  // Debounced so a burst of arrivals is one request.
+  const visible = useDocumentVisible();
+  const newestSeq = data.newestSeq;
+  const loaded = !data.transcriptLoading;
+  useEffect(() => {
+    if (!channelId || !visible || !loaded) return;
+    const timer = window.setTimeout(() => markRead(channelId, newestSeq || undefined), 350);
+    return () => window.clearTimeout(timer);
+  }, [channelId, newestSeq, visible, loaded, markRead]);
+
+  // --- A search jump --------------------------------------------------------
+
+  const focusMessageId =
+    (location.state as { focusMessageId?: string } | null)?.focusMessageId ?? null;
+  const [focusMissing, setFocusMissing] = useState(false);
+  const ensureMessage = data.ensureMessage;
+  useEffect(() => {
+    setFocusMissing(false);
+    if (!focusMessageId || !loaded) return;
+    let live = true;
+    void ensureMessage(focusMessageId).then((found) => {
+      if (live && !found) setFocusMissing(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [focusMessageId, loaded, ensureMessage, location.key]);
   useStreamTopic(null, (event) => {
     if (event.type === "channel.members") {
       setMembersRev((n) => n + 1);
@@ -105,6 +162,59 @@ export function ChannelPage() {
   const knownHandles = useMemo(() => memberAgents.map((a) => a.handle), [memberAgents]);
 
   /**
+   * Who `@username` can reach here: everyone for a public channel, the members
+   * for a private one or a DM. Only people with a username can be named.
+   */
+  const mentionPeople = useMemo<MentionPerson[]>(() => {
+    const everyone = workspace.people.filter((p): p is typeof p & { username: string } =>
+      Boolean(p.username),
+    );
+    if (!channel?.isPrivate) return everyone;
+    if (!members) return [];
+    const ids = new Set(members.people.map((p) => p.id));
+    return everyone.filter((p) => ids.has(p.id));
+  }, [workspace.people, channel?.isPrivate, members]);
+
+  const selfUsername =
+    (session?.user as { username?: string | null } | undefined)?.username ?? null;
+  const mentionTargets = useMemo(
+    () => ({
+      agentHandles: knownHandles,
+      usernames: workspace.people.map((p) => p.username ?? "").filter(Boolean),
+      selfUsername,
+    }),
+    [knownHandles, workspace.people, selfUsername],
+  );
+
+  const messageActions = useMemo(
+    () => ({
+      currentUserId: currentUser?.id ?? null,
+      isAdmin,
+      onEdit: data.editMessage,
+      onDelete: data.deleteMessage,
+    }),
+    [currentUser?.id, isAdmin, data.editMessage, data.deleteMessage],
+  );
+
+  // Leaving is removing your own membership row.
+  const leaveChannel = useCallback(async () => {
+    if (!channel || !currentUser) return;
+    const detail = await fetchChannel(channel.slug).catch(() => null);
+    const mine = detail?.members.find((m) => m.userId === currentUser.id);
+    if (!mine) return;
+    try {
+      await removeChannelMember(channel.slug, mine.id);
+      workspace.reload();
+      navigate("/channels/general", { replace: true });
+    } catch {
+      reloadDetail();
+    }
+  }, [channel, currentUser, workspace, navigate, reloadDetail]);
+
+  const dmName =
+    peer?.kind === "user" ? peer.name : peer?.kind === "agent" ? `@${peer.handle}` : "";
+
+  /**
    * Posting is optimistic, and the *outcome* is the server's.
    *
    * The draft is cleared only once the post is accepted: a failed send that
@@ -123,27 +233,56 @@ export function ChannelPage() {
     <>
       {channel ? (
         <>
-          <ChannelHeader
-            channel={channel}
-            live={workspace.live}
-            onToggleAutoApprove={(next) => void data.setAutoApprove(next)}
-            onManageMembers={() => setMembersOpen(true)}
-            onManage={setManage}
-            onOpenSidebar={onOpenSidebar}
-            viewer={data.viewer}
-            isArchived={data.isArchived}
-          />
+          {isDm ? (
+            <DmHeader
+              channel={channel}
+              agent={peerAgent}
+              live={workspace.live}
+              onOpenSidebar={onOpenSidebar}
+            />
+          ) : (
+            <ChannelHeader
+              channel={channel}
+              live={workspace.live}
+              onToggleAutoApprove={(next) => void data.setAutoApprove(next)}
+              onManageMembers={() => setMembersOpen(true)}
+              onManage={setManage}
+              onLeaveChannel={() => void leaveChannel()}
+              onOpenSidebar={onOpenSidebar}
+              viewer={data.viewer}
+              isArchived={data.isArchived}
+            />
+          )}
+
+          {peer?.kind === "agent" && <SharedAgentNotice handle={peer.handle} />}
+
+          {focusMissing && (
+            <Alert role="status" className="mx-3 mt-2 w-auto shrink-0 sm:mx-6">
+              <HugeiconsIcon icon={InformationCircleIcon} />
+              <AlertDescription className="flex items-center gap-2">
+                <span className="min-w-0 flex-1">{t("search.notLoaded")}</span>
+                <Button variant="ghost" size="sm" onClick={() => setFocusMissing(false)}>
+                  {t("common.close")}
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
 
           <div className="flex min-h-0 flex-1">
             <Transcript
               entries={data.entries}
               knownHandles={knownHandles}
+              mentionTargets={mentionTargets}
+              messageActions={messageActions}
+              focusMessageId={focusMessageId}
+              emptyText={isDm ? t("dm.emptyRoom", { name: dmName }) : undefined}
               loading={data.transcriptLoading}
               error={data.transcriptError}
               onRetry={data.reloadTranscript}
               hasMore={data.hasMore}
               loadingMore={data.loadingMore}
               onLoadOlder={data.loadOlder}
+              onCancelQueued={(runId) => void data.cancelQueued(runId)}
               onApproveDispatch={(id, prompt) => void data.approveDispatch(id, prompt)}
               onDenyDispatch={(id) => void data.denyDispatch(id)}
             />
@@ -181,6 +320,16 @@ export function ChannelPage() {
             disabled={data.isArchived}
             channelSlug={channel.slug}
             agents={memberAgents}
+            people={mentionPeople}
+            placeholder={
+              !isDm
+                ? undefined
+                : peer?.kind === "agent"
+                  ? t("dm.placeholderAgent", { name: dmName })
+                  : t("dm.placeholder", { name: dmName })
+            }
+            label={isDm ? t("dm.composerLabel", { name: dmName }) : undefined}
+            showMode={!isDm || peer?.kind === "agent"}
             value={draft}
             onChange={setDraft}
             mode={mode}
@@ -189,7 +338,11 @@ export function ChannelPage() {
           />
 
           <MembersDialog
-            open={membersOpen}
+            onMessage={(target) => {
+              setMembersOpen(false);
+              void workspace.openDm(target);
+            }}
+            open={membersOpen && !isDm}
             onClose={() => setMembersOpen(false)}
             channelKey={channel.slug}
             channelSlug={channel.slug}

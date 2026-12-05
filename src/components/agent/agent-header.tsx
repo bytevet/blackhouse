@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
+  BubbleChatIcon,
   GridViewIcon,
   Login01Icon,
   MoreVerticalIcon,
@@ -76,6 +77,8 @@ export interface AgentHeaderProps {
   onStop: () => void;
   /** Start the CLI's own login flow in the terminal (admin). */
   onSignIn?: () => void;
+  /** "Message @x" — opens the DM with this agent. Offered to everyone. */
+  onMessage?: () => void;
 }
 
 /** `agentStatus.running` → `running`. The i18n keys are not registered yet. */
@@ -183,6 +186,7 @@ export function AgentHeader({
   onRestart,
   onStop,
   onSignIn,
+  onMessage,
 }: AgentHeaderProps) {
   const { t } = useTranslation();
   const statusEntry = agentStatusConfig[agent.status];
@@ -329,54 +333,68 @@ export function AgentHeader({
           </MetaBlock>
         </div>
 
-        {canManage && (
-          <div className="ml-auto flex items-center gap-2">
-            {running ? (
-              <>
-                <Button variant="outline" size="sm" disabled={busy} onClick={onRestart}>
-                  <HugeiconsIcon
-                    icon={RotateClockwiseIcon}
-                    aria-hidden="true"
-                    data-icon="inline-start"
-                  />
-                  Restart
-                </Button>
-                <Button variant="destructive" size="sm" disabled={busy} onClick={onStop}>
-                  <HugeiconsIcon icon={StopIcon} aria-hidden="true" data-icon="inline-start" />
-                  Stop
-                </Button>
-              </>
-            ) : (
-              <Button size="sm" disabled={busy || agent.status === "destroyed"} onClick={onStart}>
-                {busy ? (
-                  <Spinner data-icon="inline-start" />
-                ) : (
-                  <HugeiconsIcon icon={PlayIcon} aria-hidden="true" data-icon="inline-start" />
-                )}
-                Start
+        {(canManage || onMessage) && (
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {onMessage && agent.status !== "destroyed" && (
+              <Button variant="outline" size="sm" onClick={onMessage}>
+                <HugeiconsIcon icon={BubbleChatIcon} aria-hidden="true" data-icon="inline-start" />
+                {t("dm.message")}
               </Button>
             )}
-            {onSignIn && (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      variant="outline"
-                      size="icon-sm"
-                      disabled={busy || agent.status === "destroyed"}
-                      aria-label={t("agentLifecycle.moreActions")}
-                    />
-                  }
-                >
-                  <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-auto min-w-52">
-                  <DropdownMenuItem onClick={onSignIn}>
-                    <HugeiconsIcon icon={Login01Icon} aria-hidden="true" />
-                    {t("agentLifecycle.signIn")}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+            {canManage && (
+              <>
+                {running ? (
+                  <>
+                    <Button variant="outline" size="sm" disabled={busy} onClick={onRestart}>
+                      <HugeiconsIcon
+                        icon={RotateClockwiseIcon}
+                        aria-hidden="true"
+                        data-icon="inline-start"
+                      />
+                      Restart
+                    </Button>
+                    <Button variant="destructive" size="sm" disabled={busy} onClick={onStop}>
+                      <HugeiconsIcon icon={StopIcon} aria-hidden="true" data-icon="inline-start" />
+                      Stop
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    size="sm"
+                    disabled={busy || agent.status === "destroyed"}
+                    onClick={onStart}
+                  >
+                    {busy ? (
+                      <Spinner data-icon="inline-start" />
+                    ) : (
+                      <HugeiconsIcon icon={PlayIcon} aria-hidden="true" data-icon="inline-start" />
+                    )}
+                    Start
+                  </Button>
+                )}
+                {onSignIn && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          variant="outline"
+                          size="icon-sm"
+                          disabled={busy || agent.status === "destroyed"}
+                          aria-label={t("agentLifecycle.moreActions")}
+                        />
+                      }
+                    >
+                      <HugeiconsIcon icon={MoreVerticalIcon} aria-hidden="true" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-auto min-w-52">
+                      <DropdownMenuItem onClick={onSignIn}>
+                        <HugeiconsIcon icon={Login01Icon} aria-hidden="true" />
+                        {t("agentLifecycle.signIn")}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </>
             )}
           </div>
         )}

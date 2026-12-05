@@ -29,6 +29,8 @@ import { SplitPane } from "@/components/agent/split-pane";
 import { TerminalPane } from "@/components/agent/terminal-pane";
 import { usePersistedLeftPct, useSplitAvailable } from "@/components/agent/use-split-layout";
 import { useResource } from "@/hooks/use-resource";
+import { useWorkspace } from "@/components/workspace/workspace-context";
+import { SharedAgentNotice } from "@/components/channel/shared-agent-notice";
 import { toneClasses, type StatusTone } from "@/lib/agent-status";
 import { cn } from "@/lib/utils";
 import { getPreset } from "@server/agents/cli-presets";
@@ -76,6 +78,7 @@ export function AgentPane() {
 function AgentPaneView() {
   const { agentId } = useParams<{ agentId: string }>();
   const navigate = useNavigate();
+  const workspace = useWorkspace();
   const { t } = useTranslation();
 
   const [agent, setAgent] = useState<AgentDetail | null>(null);
@@ -319,7 +322,10 @@ function AgentPaneView() {
         onRestart={() => setPending("restart")}
         onStop={() => setPending("stop")}
         onSignIn={() => setPending("signin")}
+        onMessage={() => void workspace.openDm({ agentId: agent.id })}
       />
+
+      <SharedAgentNotice handle={agent.handle} className="mx-5 mt-3 mb-1 w-auto flex-none" />
 
       {agent.loginMode && (
         <Alert role="status" className={cn("mx-5 mb-3 w-auto flex-none", toneClasses.warning.soft)}>

@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Alert02Icon,
   Archive01Icon,
+  ComputerTerminal01Icon,
   Delete02Icon,
   FlashIcon,
   Logout01Icon,
@@ -29,8 +31,10 @@ import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toneClasses } from "@/lib/agent-status";
 import { cn } from "@/lib/utils";
+import { ActivityPill } from "./activity-pill";
+import { AgentAvatar, UserAvatar } from "./agent-avatar";
 import type { ChannelViewer } from "./channel-api";
-import type { ChannelView } from "./types";
+import type { AgentView, ChannelView } from "./types";
 
 /** What the overflow menu can ask the page to open. Each is gated on `viewer.canManage`. */
 export type ChannelManageAction = "edit" | "archive" | "unarchive" | "delete";
@@ -416,5 +420,100 @@ function MenuItem({
       <HugeiconsIcon icon={icon} data-icon="inline-start" />
       {children}
     </Button>
+  );
+}
+
+/**
+ * The header of a DM: who is on the other end, not `#dm-…`.
+ *
+ * A DM has a fixed pair of members and no settings — no rename, archive,
+ * member management or auto-approve — so none of the channel controls appear.
+ * For an agent it carries both state signals, like every other surface, and a
+ * way into its pane: the terminal is where the conversation actually lands.
+ */
+export function DmHeader({
+  channel,
+  agent,
+  live = true,
+  onOpenSidebar,
+}: {
+  channel: ChannelView;
+  /** The roster's live copy of the agent, when the peer is one. */
+  agent?: AgentView;
+  live?: boolean;
+  onOpenSidebar?: () => void;
+}) {
+  const { t } = useTranslation();
+  const peer = channel.peer;
+  const name =
+    peer?.kind === "user" ? peer.name : peer?.kind === "agent" ? `@${peer.handle}` : channel.name;
+  const sub =
+    peer?.kind === "user"
+      ? peer.username
+        ? `@${peer.username}`
+        : t("dm.directMessage")
+      : peer?.kind === "agent"
+        ? peer.displayName
+        : t("dm.directMessage");
+
+  return (
+    <header className="flex h-(--bh-topstrip-h) shrink-0 items-center gap-3 border-b px-3 md:px-5">
+      {onOpenSidebar && (
+        <Button
+          variant="outline"
+          size="icon-sm"
+          onClick={onOpenSidebar}
+          aria-label="Open channels"
+          className="text-muted-foreground"
+        >
+          <HugeiconsIcon icon={Menu01Icon} />
+        </Button>
+      )}
+
+      {agent ? (
+        <AgentAvatar agent={agent} size={32} />
+      ) : (
+        <UserAvatar name={peer?.kind === "user" ? peer.name : name} size={32} />
+      )}
+
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="truncate text-base font-bold">{name}</h1>
+          {agent && <ActivityPill activity={agent.activity} size="sm" />}
+        </div>
+        <div className="mt-0.5 truncate text-xs text-muted-foreground">
+          {sub}
+          {agent && ` · ${agent.statusLine ?? agent.status}`}
+        </div>
+      </div>
+
+      {!live && (
+        <Badge
+          variant="outline"
+          role="status"
+          title="Live updates are interrupted — reconnecting"
+          className={toneClasses.warning.soft}
+        >
+          <span
+            aria-hidden
+            className={cn("size-1.5 animate-pulse rounded-full", toneClasses.warning.dot)}
+          />
+          reconnecting
+        </Badge>
+      )}
+
+      {agent && agent.status !== "destroyed" && (
+        <Button
+          variant="outline"
+          size="sm"
+          nativeButton={false}
+          render={<Link to={`/agents/${agent.id}`} />}
+        >
+          <HugeiconsIcon icon={ComputerTerminal01Icon} data-icon="inline-start" />
+          <span className="hidden sm:inline">{t("dm.openAgent")}</span>
+          <span className="sm:hidden">{t("dm.openAgentShort")}</span>
+        </Button>
+      )}
+    </header>
   );
 }

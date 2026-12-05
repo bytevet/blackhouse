@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { AlertCircleIcon, RotateClockwiseIcon } from "@hugeicons/core-free-icons";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -7,11 +7,23 @@ import { Separator } from "@/components/ui/separator";
 import { DispatchCard } from "./dispatch-card";
 import { dayKey, dayLabel } from "./format";
 import { MessageAgentText } from "./message-agent-text";
-import { MessageHuman } from "./message-human";
+import { MessageHuman, type MentionTargets } from "./message-human";
 import { MessageTurn } from "./message-turn";
 import { ArtifactCard } from "./artifact-card";
 import { SystemLine } from "./system-line";
 import type { TranscriptEntry } from "./types";
+import { cn } from "@/lib/utils";
+
+/** How long a search jump's target stays highlighted. */
+const FLASH_MS = 2600;
+
+/** Who may do what to a human message, and how to do it. */
+export interface MessageActions {
+  currentUserId: string | null;
+  isAdmin: boolean;
+  onEdit: (messageId: string, body: string) => Promise<boolean>;
+  onDelete: (messageId: string) => Promise<boolean>;
+}
 
 /**
  * The scroller. Day dividers, one row per entry, pinned to the bottom.
@@ -35,10 +47,26 @@ export function Transcript({
   onApproveDispatch,
   onDenyDispatch,
   onCancelQueued,
+  mentionTargets,
+  messageActions,
+  focusMessageId = null,
+  emptyText,
 }: {
   entries: TranscriptEntry[];
   /** Handles that resolve to a real agent, for mention chips. */
   knownHandles: string[];
+  /** People (and you) for person-mention chips. */
+  mentionTargets?: MentionTargets;
+  /** Edit / delete on human messages. Absent: no menu. */
+  messageActions?: MessageActions;
+  /**
+   * Scroll to and flash this message once it is loaded — the target of a
+   * search jump. A new value (even the same id, re-requested) flashes again
+   * when the caller changes `focusKey`-style identity by passing a new string.
+   */
+  focusMessageId?: string | null;
+  /** Replaces the default empty-room note (a DM says who it is with). */
+  emptyText?: React.ReactNode;
   /** First page in flight. */
   loading?: boolean;
   /** Why the transcript could not be loaded. Rendered above whatever we do have. */
@@ -66,10 +94,31 @@ export function Transcript({
     bottomRef.current?.scrollIntoView?.({ block: "end" });
   }, [newestId]);
 
+  // A search jump: once the target is in the DOM, centre it and flash it.
+  // Declared after the tail-follow so that, landing in the same commit, it wins.
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const handledFocus = useRef<string | null>(null);
+  const present = focusMessageId ? entries.some((e) => e.id === focusMessageId) : false;
+  useEffect(() => {
+    if (!focusMessageId || !present || handledFocus.current === focusMessageId) return;
+    handledFocus.current = focusMessageId;
+    const node = scrollerRef.current?.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(focusMessageId)}"]`,
+    );
+    node?.scrollIntoView?.({ block: "center" });
+    setFlashId(focusMessageId);
+    const timer = window.setTimeout(() => setFlashId(null), FLASH_MS);
+    return () => window.clearTimeout(timer);
+  }, [focusMessageId, present]);
+  useEffect(() => {
+    if (!focusMessageId) handledFocus.current = null;
+  }, [focusMessageId]);
+
   let lastDay = "";
 
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto px-3 pt-5 pb-2 sm:px-6">
+    <div ref={scrollerRef} className="min-w-0 flex-1 overflow-y-auto px-3 pt-5 pb-2 sm:px-6">
       <div className="mx-auto flex max-w-[820px] flex-col gap-0.5">
         {error && <TranscriptError message={error} onRetry={onRetry} />}
 
@@ -85,7 +134,11 @@ export function Transcript({
 
         {!loading && !error && entries.length === 0 && (
           <TranscriptNote>
-            Nothing here yet. Mention an agent with <code>@handle</code> to start a run.
+            {emptyText ?? (
+              <>
+                Nothing here yet. Mention an agent with <code>@handle</code> to start a run.
+              </>
+            )}
           </TranscriptNote>
         )}
 
@@ -96,13 +149,24 @@ export function Transcript({
           return (
             <div key={entry.id}>
               {divider && <DayDivider label={dayLabel(entry.createdAt)} />}
-              <TranscriptRow
-                entry={entry}
-                knownHandles={knownHandles}
-                onApproveDispatch={onApproveDispatch}
-                onDenyDispatch={onDenyDispatch}
-                onCancelQueued={onCancelQueued}
-              />
+              <div
+                data-message-id={entry.id}
+                data-flash={flashId === entry.id || undefined}
+                className={cn(
+                  "rounded-lg transition-colors duration-700",
+                  flashId === entry.id && "bg-primary/10 ring-1 ring-primary/40",
+                )}
+              >
+                <TranscriptRow
+                  entry={entry}
+                  knownHandles={knownHandles}
+                  mentionTargets={mentionTargets}
+                  messageActions={messageActions}
+                  onApproveDispatch={onApproveDispatch}
+                  onDenyDispatch={onDenyDispatch}
+                  onCancelQueued={onCancelQueued}
+                />
+              </div>
             </div>
           );
         })}
@@ -115,30 +179,47 @@ export function Transcript({
 function TranscriptRow({
   entry,
   knownHandles,
+  mentionTargets,
+  messageActions,
   onApproveDispatch,
   onDenyDispatch,
   onCancelQueued,
 }: {
   entry: TranscriptEntry;
   knownHandles: string[];
+  mentionTargets?: MentionTargets;
+  messageActions?: MessageActions;
   onApproveDispatch?: (dispatchId: string, prompt: string) => void;
   onDenyDispatch?: (dispatchId: string) => void;
   onCancelQueued?: (runId: string) => void;
 }) {
   switch (entry.kind) {
-    case "human":
+    case "human": {
+      // Optimistic rows have no server id yet; nothing to edit or delete.
+      const persisted = !entry.id.startsWith("pending:");
+      const mine = Boolean(
+        messageActions?.currentUserId && entry.author.id === messageActions.currentUserId,
+      );
       return (
         <MessageHuman
           author={entry.author}
           createdAt={entry.createdAt}
           body={entry.body}
           knownHandles={knownHandles}
+          mentionTargets={mentionTargets}
+          editedAt={entry.editedAt}
+          deleted={entry.deleted}
+          canEdit={persisted && mine}
+          canDelete={persisted && (mine || Boolean(messageActions?.isAdmin))}
+          onEdit={messageActions ? (body) => messageActions.onEdit(entry.id, body) : undefined}
+          onDelete={messageActions ? () => messageActions.onDelete(entry.id) : undefined}
           queued={entry.queued}
           onCancelQueued={
             entry.queued && onCancelQueued ? () => onCancelQueued(entry.queued!.runId) : undefined
           }
         />
       );
+    }
     case "agent-text":
       return (
         <MessageAgentText

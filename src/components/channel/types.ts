@@ -19,6 +19,7 @@ import type {
   User,
 } from "@/db/schema";
 import type { StatusTone } from "@/lib/agent-status";
+import type { DmPeer } from "./channel-mapping";
 
 /**
  * An agent as the roster, the mention autocomplete and every transcript row
@@ -48,9 +49,17 @@ export interface ChannelView extends Pick<
   | "autoApproveDispatch"
   | "isPrivate"
 > {
-  /** Drives the unread pill. Derived server-side from `channel_members.last_read_at`. */
+  /** A DM is a channel with a fixed pair of members and no settings. */
+  kind: "channel" | "dm";
+  /** False for a public channel you can browse but have not joined. */
+  joined: boolean;
+  /** The other end of a DM; null for channels. */
+  peer: DmPeer | null;
+  /** Conversation from others since your read cursor (`channel_members.cursor_seq`). */
   unreadCount: number;
-  /** Drives the mention dot — `messages.mentions @> [me]` since `last_read_at`. */
+  /** Mentions of you since the cursor — every unread message, in a DM. */
+  mentionCount: number;
+  /** `mentionCount > 0`. */
   hasMention: boolean;
   humanCount: number;
   agentCount: number;
@@ -169,7 +178,18 @@ interface EntryBase {
  * `turn`, and `artifact` / `dispatch_request` / `system` map straight across.
  */
 export type TranscriptEntry =
-  | (EntryBase & { kind: "human"; author: UserView; body: string; queued?: QueuedView })
+  | (EntryBase & {
+      kind: "human";
+      author: UserView;
+      /** Empty for a tombstone. */
+      body: string;
+      queued?: QueuedView;
+      editedAt?: Date | null;
+      /** Deleted by its author or an admin: render the tombstone, not the body. */
+      deleted?: boolean;
+      /** People named in the body, as the server resolved them. */
+      mentionedUserIds?: string[];
+    })
   | (EntryBase & { kind: "agent-text"; agent: AgentView; body: string; artifact?: ArtifactView })
   | (EntryBase & { kind: "turn"; agent: AgentView; turn: TurnView })
   | (EntryBase & { kind: "artifact"; agent: AgentView; artifact: ArtifactView })

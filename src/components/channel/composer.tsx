@@ -1,9 +1,14 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { toneClasses } from "@/lib/agent-status";
 import { cn } from "@/lib/utils";
 import { applyMention, findMentionQuery } from "./mentions";
-import { MentionAutocomplete } from "./mention-autocomplete";
+import {
+  MentionAutocomplete,
+  type MentionOption,
+  type MentionPerson,
+} from "./mention-autocomplete";
 import type { AgentView, DeliveryMode } from "./types";
 
 const MODE_ITEMS = [
@@ -24,6 +29,10 @@ const MODE_ITEMS = [
 export function Composer({
   channelSlug,
   agents,
+  people = [],
+  placeholder,
+  label,
+  showMode = true,
   value,
   onChange,
   mode,
@@ -36,6 +45,14 @@ export function Composer({
   channelSlug: string;
   /** Roster of the channel — what the mention listbox offers. */
   agents: AgentView[];
+  /** People who can read this room — `@username` notifies them. */
+  people?: MentionPerson[];
+  /** Overrides the default `Message #slug — …` placeholder (DMs). */
+  placeholder?: string;
+  /** Overrides the textarea's accessible name, `Message #slug` by default. */
+  label?: string;
+  /** The delivery mode only means something where an agent can receive the message. */
+  showMode?: boolean;
   value: string;
   onChange: (value: string) => void;
   mode: DeliveryMode;
@@ -49,13 +66,38 @@ export function Composer({
   /** Escape dismisses the listbox without clearing the half-typed handle. */
   const [dismissed, setDismissed] = useState(false);
 
+  const { t } = useTranslation();
   const query = dismissed ? null : findMentionQuery(value, caret);
-  const matches = query
-    ? agents.filter(
-        (agent) =>
-          agent.handle.toLowerCase().startsWith(query.query) ||
-          agent.displayName.toLowerCase().startsWith(query.query),
-      )
+  const matches: MentionOption[] = query
+    ? [
+        ...agents
+          .filter(
+            (agent) =>
+              agent.handle.toLowerCase().startsWith(query.query) ||
+              agent.displayName.toLowerCase().startsWith(query.query),
+          )
+          .map((agent) => ({
+            kind: "agent" as const,
+            id: agent.id,
+            handle: agent.handle,
+            agent,
+          })),
+        ...people
+          .filter(
+            (person) =>
+              person.username.toLowerCase().startsWith(query.query) ||
+              person.name
+                .toLowerCase()
+                .split(/\s+/)
+                .some((word) => word.startsWith(query.query)),
+          )
+          .map((person) => ({
+            kind: "person" as const,
+            id: person.id,
+            handle: person.username,
+            person,
+          })),
+      ]
     : [];
   const open = Boolean(query) && matches.length > 0;
 
@@ -71,12 +113,12 @@ export function Composer({
     node.style.height = `${Math.min(node.scrollHeight, 160)}px`;
   }, [value]);
 
-  const pick = (agent: AgentView) => {
-    const next = applyMention(value, caret, agent.handle);
+  const pick = (option: MentionOption) => {
+    const next = applyMention(value, caret, option.handle);
     onChange(next);
     setDismissed(false);
     // Caret lands after the inserted "@handle ".
-    const at = (query?.start ?? 0) + agent.handle.length + 2;
+    const at = (query?.start ?? 0) + option.handle.length + 2;
     requestAnimationFrame(() => {
       textareaRef.current?.focus();
       textareaRef.current?.setSelectionRange(at, at);
@@ -121,7 +163,8 @@ export function Composer({
         {open && (
           <MentionAutocomplete
             id={listboxId}
-            agents={matches}
+            options={matches}
+            heading={people.length > 0 ? t("composer.mentionHeading") : t("composer.mentionAgents")}
             activeIndex={activeIndex}
             onPick={pick}
             onHover={setActiveIndex}
@@ -138,14 +181,16 @@ export function Composer({
             placeholder={
               disabled
                 ? `#${channelSlug} is archived — read-only`
-                : `Message #${channelSlug} — type @ to mention an agent`
+                : (placeholder ?? `Message #${channelSlug} — type @ to mention an agent`)
             }
-            aria-label={`Message #${channelSlug}`}
+            aria-label={label ?? `Message #${channelSlug}`}
             role="combobox"
             aria-expanded={open}
             aria-controls={open ? listboxId : undefined}
             aria-activedescendant={
-              open ? `${listboxId}-opt-${matches[activeIndex]?.id}` : undefined
+              open && matches[activeIndex]
+                ? `${listboxId}-opt-${matches[activeIndex].kind}-${matches[activeIndex].id}`
+                : undefined
             }
             aria-autocomplete="list"
             onChange={(event) => {
@@ -160,26 +205,28 @@ export function Composer({
           />
 
           <div className="flex flex-wrap items-center gap-2.5 px-3 pt-2 pb-2.5">
-            <ModeToggle value={mode} onChange={onModeChange} />
+            {showMode && <ModeToggle value={mode} onChange={onModeChange} />}
 
-            <span
-              // The consequence, not the setting. Danger tone when it bites.
-              className={cn(
-                "inline-flex items-center gap-1.5 text-xs transition-colors",
-                interrupt ? toneClasses.danger.text : "text-muted-foreground",
-              )}
-            >
+            {showMode && (
               <span
-                aria-hidden
+                // The consequence, not the setting. Danger tone when it bites.
                 className={cn(
-                  "size-1.5 shrink-0 rounded-full",
-                  interrupt ? toneClasses.danger.dot : toneClasses.neutral.dot,
+                  "inline-flex items-center gap-1.5 text-xs transition-colors",
+                  interrupt ? toneClasses.danger.text : "text-muted-foreground",
                 )}
-              />
-              {interrupt
-                ? "Stops the agent mid-task and runs this now"
-                : "Delivers when the agent is idle"}
-            </span>
+              >
+                <span
+                  aria-hidden
+                  className={cn(
+                    "size-1.5 shrink-0 rounded-full",
+                    interrupt ? toneClasses.danger.dot : toneClasses.neutral.dot,
+                  )}
+                />
+                {interrupt
+                  ? "Stops the agent mid-task and runs this now"
+                  : "Delivers when the agent is idle"}
+              </span>
+            )}
 
             <div className="ml-auto flex items-center gap-2">
               <span className="hidden text-xs text-muted-foreground sm:inline">⏎ to send</span>
