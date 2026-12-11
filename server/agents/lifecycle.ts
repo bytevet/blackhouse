@@ -5,7 +5,7 @@ import * as schema from "../db/schema.js";
 import { getDriver, selectDriver } from "../sandbox/registry.js";
 import type { SandboxHandle, SandboxSpec } from "../sandbox/types.js";
 import { invalidateContainerEndpointCache } from "../lib/docker.js";
-import { prepareAgentEgress, type EgressAttachment } from "../egress/attach.js";
+import { harnessHostname, prepareAgentEgress, type EgressAttachment } from "../egress/attach.js";
 import {
   agentDnsServers,
   hasEmbeddedDns,
@@ -425,7 +425,16 @@ export async function startAgent(
       ? agentDnsServers()
       : undefined;
 
-  if (!hasEmbeddedDns(resolution.effective) && hostAliases.length === 0) {
+  // `host.docker.internal` reached through the host-gateway alias is already
+  // an /etc/hosts entry, so it needs no pin (verified under runsc: the
+  // sidecar reaches the harness). Only warn when neither covers it.
+  const harnessPinnedByGateway =
+    egress.hostGateway && harnessHostname(blackhouseUrl) === "host.docker.internal";
+  if (
+    !hasEmbeddedDns(resolution.effective) &&
+    hostAliases.length === 0 &&
+    !harnessPinnedByGateway
+  ) {
     console.warn(
       `[blackhouse] agent ${agent.handle}: running under ${resolution.effective}, where Docker's ` +
         `embedded DNS is unreachable, and the harness URL (${blackhouseUrl}) could not be pinned ` +
