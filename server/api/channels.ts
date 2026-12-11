@@ -206,8 +206,14 @@ const app = new Hono<AuthEnv>()
 
     return c.json(
       rows
-        // A DM appears only to its participants, admins included.
+        // A DM appears only to its participants, admins included — and not
+        // once its agent has been destroyed: a conversation with an agent that
+        // no longer exists is history, not a room in the rail.
         .filter((r) => r.kind !== "dm" || states.has(r.id))
+        .filter((r) => {
+          const peer = r.kind === "dm" ? peers.get(r.id) : undefined;
+          return !(peer?.kind === "agent" && peer.status === "destroyed");
+        })
         .map((r) => ({
           ...r,
           ...roomBadges(r.kind, states.get(r.id), counts.get(r.id)),

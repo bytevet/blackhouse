@@ -216,6 +216,11 @@ describe("DM routing and the preamble", () => {
     );
   });
 
+  it("a DM with a destroyed agent leaves the rail", () => {
+    const src = read("server/api/channels.ts");
+    expect(src).toMatch(/peer\?\.kind === "agent" && peer\.status === "destroyed"/);
+  });
+
   it("DMs refuse membership changes and settings", () => {
     const src = read("server/api/channels.ts");
     expect(src.match(/dmIsFixed\(c\)/g)?.length).toBeGreaterThanOrEqual(4);

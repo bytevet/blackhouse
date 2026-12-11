@@ -64,7 +64,7 @@ export async function getOrCreateDm(meUserId: string, other: Participant) {
 
 export type DmPeer =
   | { kind: "user"; id: string; name: string; username: string | null }
-  | { kind: "agent"; id: string; handle: string; displayName: string };
+  | { kind: "agent"; id: string; handle: string; displayName: string; status: string };
 
 /** For each DM the viewer is in, who is on the other end. */
 export async function dmPeers(dmIds: string[], viewerId: string): Promise<Map<string, DmPeer>> {
@@ -93,6 +93,7 @@ export async function dmPeers(dmIds: string[], viewerId: string): Promise<Map<st
       id: schema.agents.id,
       handle: schema.agents.handle,
       displayName: schema.agents.displayName,
+      status: schema.agents.status,
     })
     .from(schema.channelMembers)
     .innerJoin(schema.agents, eq(schema.channelMembers.agentId, schema.agents.id))
@@ -103,7 +104,13 @@ export async function dmPeers(dmIds: string[], viewerId: string): Promise<Map<st
       ),
     );
   for (const a of agents) {
-    out.set(a.channelId, { kind: "agent", id: a.id, handle: a.handle, displayName: a.displayName });
+    out.set(a.channelId, {
+      kind: "agent",
+      id: a.id,
+      handle: a.handle,
+      displayName: a.displayName,
+      status: a.status,
+    });
   }
   return out;
 }
