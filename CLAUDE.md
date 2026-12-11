@@ -208,6 +208,14 @@ replaced file back). `startAgent(id, { loginMode: true })` runs the preset's `lo
 still `exec`'d, and no run is delivered while `agents.login_mode` is set. Anyone who can reach an agent's
 terminal can read its credentials — say so wherever keys are entered.
 
+Verified against a live daemon with Claude Code 2.1.x and Codex 0.174: `--dangerously-skip-permissions` opens
+a warning whose **default is "No, exit"** — the first injected Enter would exit the CLI and, through the
+`exec`, the container — so `setup.mjs` pre-accepts it (`bypassPermissionsModeAccepted` in `~/.claude.json`
+and `skipDangerousModePermissionPrompt` in `~/.claude/settings.json`) and marks onboarding done when an API
+key or a shared login exists. And an unenforced non-`open` agent on the default bridge gets the
+`host.docker.internal` alias (`needsHostGateway` in `egress/attach.ts`): advisory mode already lets it reach
+the internet, and without the alias its sidecar and MCP server silently cannot reach the harness.
+
 ### The sandbox fallback must stay visible
 
 `agents.sandboxRuntime` is what was **requested**; `agents.runtimeUsed` is what actually **ran**.

@@ -55,12 +55,22 @@ export function mcpServerSpec(mcpPath) {
  * approval, unlike a project `.mcp.json`.
  *
  * @param {object|null} existing parsed file, or null if absent/corrupt
- * @param {{mcpPath: string, trustDirs?: string[], apiKey?: string}} opts
+ * @param {{mcpPath: string, trustDirs?: string[], apiKey?: string, signedIn?: boolean}} opts
+ *   `signedIn`: a shared subscription login already exists and this is not
+ *   the admin's own sign-in run, so first-run onboarding (theme picker, login
+ *   choice) must not appear — a queued prompt would type into it.
  */
 export function buildClaudeConfig(existing, opts) {
   const cfg = isPlainObject(existing) ? structuredClone(existing) : {};
   cfg.mcpServers = isPlainObject(cfg.mcpServers) ? cfg.mcpServers : {};
   cfg.mcpServers[MCP_SERVER_KEY] = { type: "stdio", ...mcpServerSpec(opts.mcpPath), env: {} };
+
+  // The agent command passes --dangerously-skip-permissions, and Claude Code
+  // then opens a warning whose DEFAULT answer is "No, exit". The first injected
+  // prompt's Enter would pick it, the CLI would exit, and — since the
+  // entrypoint execs it — the container with it. Verified on Claude Code
+  // 2.1.x in a real PTY; the matching settings.json key is written too.
+  cfg.bypassPermissionsModeAccepted = true;
 
   cfg.projects = isPlainObject(cfg.projects) ? cfg.projects : {};
   for (const dir of opts.trustDirs ?? []) {
@@ -71,8 +81,9 @@ export function buildClaudeConfig(existing, opts) {
 
   if (opts.apiKey) {
     // Interactive Claude asks "use this API key?" the first time it sees
-    // ANTHROPIC_API_KEY, keyed by the key's last 20 characters. (unverified on
-    // the current release — the shape is the one older releases wrote.)
+    // ANTHROPIC_API_KEY, keyed by the key's last 20 characters. Verified on
+    // Claude Code 2.1.x: with this and onboarding marked done it opens
+    // straight to its prompt.
     const tail = opts.apiKey.slice(-20);
     const responses = isPlainObject(cfg.customApiKeyResponses) ? cfg.customApiKeyResponses : {};
     const approved = Array.isArray(responses.approved) ? responses.approved : [];
@@ -84,6 +95,21 @@ export function buildClaudeConfig(existing, opts) {
     cfg.customApiKeyResponses = responses;
     cfg.hasCompletedOnboarding = true;
   }
+  if (opts.signedIn) cfg.hasCompletedOnboarding = true;
+  return cfg;
+}
+
+/**
+ * Merge into `~/.claude/settings.json`: the settings-file form of the
+ * bypass-permissions acceptance (`skipDangerousModePermissionPrompt`).
+ * Either key alone suppresses the warning on 2.1.x; both are written so a
+ * release that reads only one still starts.
+ *
+ * @param {object|null} existing
+ */
+export function buildClaudeSettings(existing) {
+  const cfg = isPlainObject(existing) ? structuredClone(existing) : {};
+  cfg.skipDangerousModePermissionPrompt = true;
   return cfg;
 }
 
@@ -269,11 +295,33 @@ export async function main(env = process.env, cwd = process.cwd()) {
       "claude mcp",
       async () => {
         const file = path.join(home, ".claude.json");
+        // Login mode with a login already on the shared volume, and not the
+        // admin's sign-in run itself: skip onboarding like API-key mode does.
+        const shared = credentialLinkFor("claude-code", home, authDir);
+        const signedIn =
+          mode !== "apikey" &&
+          env.BLACKHOUSE_LOGIN_MODE !== "1" &&
+          shared !== null &&
+          (await fsp
+            .stat(shared.target)
+            .then((st) => st.size > 0)
+            .catch(() => false));
         const next = buildClaudeConfig(await readJson(file), {
           mcpPath,
           trustDirs,
           apiKey: mode === "apikey" ? env.ANTHROPIC_API_KEY : undefined,
+          signedIn,
         });
+        await writeAtomic(file, `${JSON.stringify(next, null, 2)}\n`, 0o600);
+      },
+    ]);
+    steps.push([
+      "claude settings",
+      async () => {
+        const dir = path.join(home, ".claude");
+        await fsp.mkdir(dir, { recursive: true });
+        const file = path.join(dir, "settings.json");
+        const next = buildClaudeSettings(await readJson(file));
         await writeAtomic(file, `${JSON.stringify(next, null, 2)}\n`, 0o600);
       },
     ]);

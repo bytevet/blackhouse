@@ -354,3 +354,40 @@ describe("buildAgentSpec with an egress attachment", () => {
     expect(spec.openStdin).toBe(true);
   });
 });
+
+describe("needsHostGateway — the direct route to the host", () => {
+  const url = "http://host.docker.internal:3000";
+  it("is always granted to an open agent", async () => {
+    const { needsHostGateway } = await import("../../server/egress/attach.js");
+    expect(needsHostGateway({ mode: "open", enforced: true, blackhouseUrl: url })).toBe(true);
+  });
+
+  it("is never granted to an enforced non-open agent — it would bypass the policy", async () => {
+    const { needsHostGateway } = await import("../../server/egress/attach.js");
+    expect(needsHostGateway({ mode: "allowlist", enforced: true, blackhouseUrl: url })).toBe(false);
+    expect(needsHostGateway({ mode: "none", enforced: true, blackhouseUrl: url })).toBe(false);
+  });
+
+  it("is granted when unenforced and it is the only way to reach the harness", async () => {
+    // Verified against a live daemon: without it, an allowlist agent in a
+    // plain host-mode install could not reach the harness, so its sidecar and
+    // MCP tools silently failed — while advisory mode let it reach the internet.
+    const { needsHostGateway } = await import("../../server/egress/attach.js");
+    expect(needsHostGateway({ mode: "allowlist", enforced: false, blackhouseUrl: url })).toBe(true);
+  });
+
+  it("is not needed on a named network, or when the harness is addressed otherwise", async () => {
+    const { needsHostGateway } = await import("../../server/egress/attach.js");
+    expect(
+      needsHostGateway({
+        mode: "allowlist",
+        enforced: false,
+        blackhouseUrl: url,
+        networkName: "bh",
+      }),
+    ).toBe(false);
+    expect(
+      needsHostGateway({ mode: "allowlist", enforced: false, blackhouseUrl: "http://app:3000" }),
+    ).toBe(false);
+  });
+});

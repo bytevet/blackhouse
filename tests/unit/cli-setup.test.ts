@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   buildAntigravityConfig,
   buildClaudeConfig,
+  buildClaudeSettings,
   buildCodexAuth,
   buildCodexConfig,
   credentialLinkFor,
@@ -187,5 +188,37 @@ describe("main", () => {
     const failures = await main({ HOME: home, BLACKHOUSE_ADAPTER: "claude-code" }, "/workspace");
     expect(failures).toBe(1);
     await fs.rm(home, { recursive: true, force: true });
+  });
+});
+
+describe("Claude Code's bypass-permissions warning is pre-accepted", () => {
+  // Verified in a real PTY on Claude Code 2.1.x: without this, the agent
+  // command's --dangerously-skip-permissions opens a dialog whose default is
+  // "No, exit" — the first injected Enter would exit the CLI, and the
+  // container with it.
+  it("in ~/.claude.json, in every credential mode", () => {
+    expect(buildClaudeConfig(null, { mcpPath: "/m.mjs" }).bypassPermissionsModeAccepted).toBe(true);
+    expect(
+      buildClaudeConfig(null, { mcpPath: "/m.mjs", apiKey: "sk-ant-x" })
+        .bypassPermissionsModeAccepted,
+    ).toBe(true);
+  });
+
+  it("in ~/.claude/settings.json, keeping the user's own settings", () => {
+    expect(buildClaudeSettings({ theme: "light" })).toEqual({
+      theme: "light",
+      skipDangerousModePermissionPrompt: true,
+    });
+    expect(buildClaudeSettings(null)).toEqual({ skipDangerousModePermissionPrompt: true });
+  });
+});
+
+describe("onboarding in login mode", () => {
+  it("is skipped once a shared login exists, so a queued prompt cannot land in the theme picker", () => {
+    expect(
+      buildClaudeConfig(null, { mcpPath: "/m.mjs", signedIn: true }).hasCompletedOnboarding,
+    ).toBe(true);
+    // …and left alone otherwise: the admin's sign-in run needs the real flow.
+    expect(buildClaudeConfig(null, { mcpPath: "/m.mjs" }).hasCompletedOnboarding).toBeUndefined();
   });
 });

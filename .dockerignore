@@ -24,8 +24,10 @@ test-results
 playwright-report
 coverage
 
-# Tests (not needed in production image)
+# Tests (not needed in production image) — except the mock agent's TUI, which
+# agent/dockerfiles/mock.Dockerfile copies in for credential-free agent runs.
 tests
+!tests/fixtures/mock-agent-tui.sh
 **/*.test.ts
 **/*.test.tsx
 **/*.spec.ts

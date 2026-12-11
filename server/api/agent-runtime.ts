@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import * as schema from "../db/schema.js";
 import { authAgentToken, bearerToken } from "../lib/agent-token-auth.js";
@@ -234,7 +234,10 @@ const routes = app
         activity: schema.agents.activity,
         statusLine: schema.agents.statusLine,
       })
-      .from(schema.agents);
+      .from(schema.agents)
+      // A destroyed agent is history, not a peer: listing it invites a
+      // dispatch request that can never be served.
+      .where(ne(schema.agents.status, "destroyed"));
 
     return c.json({ channels: rows, peers: peers.filter((p) => p.handle !== agent.handle) });
   })

@@ -383,8 +383,21 @@ const app = new Hono<AuthEnv>()
 
     const { text, mode } = parsed.data;
 
+    // Raw injection has no run, so nothing would ever release a "queued"
+    // reply later — it used to answer 202 "delivers when idle" and drop the
+    // text. Queue mode therefore waits here, briefly, for the agent to go idle
+    // (a freshly started CLI is busy while it boots), and refuses honestly if
+    // it does not.
     if (mode === "queue" && agent.activity === "busy") {
-      return c.json({ queued: true, reason: "Agent is busy; delivers when idle" }, 202);
+      const idle = await waitForIdle(agent.id, INJECT_IDLE_WAIT_MS);
+      if (!idle) {
+        return c.json(
+          {
+            error: "Agent is busy. Retry, use interrupt mode, or mention it in a channel to queue.",
+          },
+          409,
+        );
+      }
     }
 
     // Timing and key bindings are per-CLI: ESC-to-interrupt is Claude Code's
@@ -408,5 +421,24 @@ const app = new Hono<AuthEnv>()
 
     return c.json({ queued: false, steps: steps.length });
   });
+
+/** How long a queue-mode raw inject waits for a busy agent to settle. */
+const INJECT_IDLE_WAIT_MS = 30_000;
+
+/** Poll `agents.activity` until it is not busy, or the deadline passes. */
+async function waitForIdle(agentId: string, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 500));
+    const [row] = await db
+      .select({ activity: schema.agents.activity, status: schema.agents.status })
+      .from(schema.agents)
+      .where(eq(schema.agents.id, agentId))
+      .limit(1);
+    if (!row || row.status !== "running") return false;
+    if (row.activity !== "busy") return true;
+  }
+  return false;
+}
 
 export default app;

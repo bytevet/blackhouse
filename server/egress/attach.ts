@@ -112,6 +112,31 @@ export function evaluateEnforcement(input: {
 }
 
 /** Hostname the agent will use to reach the harness, or null if unparseable. */
+/**
+ * Pure: should the container get `host.docker.internal:host-gateway`?
+ *
+ * - `open` → yes (no policy to defeat).
+ * - enforced, non-open → never: it would be a hole straight through the policy.
+ * - NOT enforced, non-open → only when the agent reaches the harness at
+ *   `host.docker.internal` and is on no named network. Advisory mode already
+ *   lets the agent reach the whole internet (it is on the ordinary bridge), so
+ *   withholding the alias protected nothing — it only cut the sidecar and the
+ *   MCP server off from the harness, which in a plain host-mode install (no
+ *   `BLACKHOUSE_NETWORK`) meant every allowlist agent silently lost its tools.
+ *   Verified against a live daemon.
+ */
+export function needsHostGateway(input: {
+  mode: "none" | "allowlist" | "open";
+  enforced: boolean;
+  blackhouseUrl: string;
+  networkName?: string;
+}): boolean {
+  if (input.mode === "open") return true;
+  if (input.enforced) return false;
+  if (input.networkName) return false;
+  return harnessHostname(input.blackhouseUrl) === "host.docker.internal";
+}
+
 export function harnessHostname(blackhouseUrl: string): string | null {
   try {
     return new URL(blackhouseUrl).hostname || null;
@@ -171,8 +196,9 @@ export async function prepareAgentEgress(
     reason,
     networkName: opts.networkName,
     // Landmine 6: a host-gateway alias is a direct route to the host and
-    // defeats egress control. Granted only under `open`, enforced or not.
-    hostGateway: policy.mode === "open",
+    // defeats egress control — so under enforcement it is never granted to a
+    // non-`open` agent. Unenforced is different: see `needsHostGateway`.
+    hostGateway: needsHostGateway({ mode: policy.mode, enforced: false, ...opts }),
     env: [],
     hostAliases: [],
   };
@@ -205,7 +231,15 @@ export async function prepareAgentEgress(
   if (policy.mode === "none") {
     // No proxy, no credentials, no route: an internal network with nothing on
     // it but the agent and the harness.
-    return { ...base, enforced: true, reason: null, networkName, env: [], hostAliases: [] };
+    return {
+      ...base,
+      hostGateway: needsHostGateway({ ...opts, mode: policy.mode, enforced: true }),
+      enforced: true,
+      reason: null,
+      networkName,
+      env: [],
+      hostAliases: [],
+    };
   }
 
   const proxy = await ensureProxyContainer({
@@ -226,6 +260,7 @@ export async function prepareAgentEgress(
 
   return {
     ...base,
+    hostGateway: needsHostGateway({ ...opts, mode: policy.mode, enforced: true }),
     enforced: true,
     reason: null,
     networkName,
