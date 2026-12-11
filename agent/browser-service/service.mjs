@@ -15,8 +15,8 @@
  *                            (fire-and-forget), 0x11 eval / 0x12 state
  *                            requests with u32 reqId.
  *   POST /browser/control  — IN-CONTAINER ONLY. Used by the `$BROWSER`
- *                            shim (`agent/skills/blackhouse/browser.sh`
- *                            and `browser-shim.sh`) so tools like
+ *                            shim (`agent/browser-shim.sh`) and the
+ *                            `browser_navigate` MCP tool so tools like
  *                            `npm`/`gh`/dev servers running inside the
  *                            container can drive the embedded page from
  *                            shell. The Hono proxy does NOT forward this
@@ -953,7 +953,7 @@ async function dispatchInput(body) {
 //       (resize) or 0x86 navigateEvent (nav-class). The `{ok, …}` return
 //       shape feeds the `!ok` log line in the WS dispatcher.
 //   (2) POST /browser/control below — IN-CONTAINER ONLY. The `$BROWSER`
-//       shim (`agent/skills/blackhouse/browser.sh` and `browser-shim.sh`)
+//       shim (`agent/browser-shim.sh`) and the `browser_navigate` MCP tool
 //       calls this from inside the container so shell tools like `npm`,
 //       `gh`, and dev servers can drive the embedded page. The Hono proxy
 //       does NOT forward this route; only loopback callers reach it.

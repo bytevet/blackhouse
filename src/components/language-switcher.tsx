@@ -1,10 +1,12 @@
 import { useTranslation } from "react-i18next";
-import { Languages } from "lucide-react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { LanguagesIcon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
@@ -19,9 +21,12 @@ const LANGUAGES: LangOption[] = [
 ];
 
 /**
- * Sidebar-footer dropdown to switch the active i18n locale. Persists the
- * choice via the browser-language-detector's localStorage cache, so a
- * refresh keeps the selection.
+ * Locale picker. Persists through the browser-language-detector's
+ * localStorage cache, so a refresh keeps the selection.
+ *
+ * A menu rather than a `Select`: choosing a language is an action, not a form
+ * value to submit. The trigger matches `ThemeToggle`, which it always sits
+ * beside.
  */
 export function LanguageSwitcher() {
   const { i18n, t } = useTranslation();
@@ -29,24 +34,21 @@ export function LanguageSwitcher() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={
-          <Button variant="ghost" size="icon-sm" aria-label={t("nav.language")}>
-            <Languages className="size-4" />
-          </Button>
-        }
-      />
-      <DropdownMenuContent align="end" className="w-auto">
-        {LANGUAGES.map((lang) => (
-          <DropdownMenuItem
-            key={lang.code}
-            onClick={() => {
-              void i18n.changeLanguage(lang.code);
-            }}
-            data-active={i18n.resolvedLanguage === lang.code || undefined}
-          >
-            {lang.label}
-          </DropdownMenuItem>
-        ))}
+        render={<Button variant="ghost" size="icon-sm" aria-label={t("nav.language")} />}
+      >
+        <HugeiconsIcon icon={LanguagesIcon} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-auto min-w-36">
+        <DropdownMenuRadioGroup
+          value={i18n.resolvedLanguage}
+          onValueChange={(code: string) => void i18n.changeLanguage(code)}
+        >
+          {LANGUAGES.map((lang) => (
+            <DropdownMenuRadioItem key={lang.code} value={lang.code}>
+              {lang.label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );
