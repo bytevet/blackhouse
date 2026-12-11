@@ -230,3 +230,43 @@ describe("activity watcher (fake timers)", () => {
     expect(w.drain).not.toHaveBeenCalled();
   });
 });
+
+describe("startup grace — a booting CLI is busy even when it is silent", () => {
+  // Measured with Codex 0.174 on a live daemon: a prompt pasted while it was
+  // starting its MCP servers sat in the composer unsubmitted.
+  const profile = {
+    ptyQuietMs: 2500,
+    minBusyAfterInjectMs: 3000,
+    structuredLog: true,
+    startupGraceMs: 12000,
+  };
+  const quiet = {
+    attached: true,
+    injecting: false,
+    quietMs: 60_000,
+    sinceInjectMs: Infinity,
+    sidecarBusyFresh: false,
+    profile,
+  };
+
+  it("holds busy inside the grace window", () => {
+    expect(decideActivity({ ...quiet, sinceAttachMs: 5_000 })).toBe("busy");
+  });
+
+  it("lets quiescence decide once the window has passed", () => {
+    expect(decideActivity({ ...quiet, sinceAttachMs: 13_000 })).toBe("idle");
+  });
+
+  it("is a no-op for profiles without a grace period", () => {
+    expect(
+      decideActivity({ ...quiet, profile: { ...profile, startupGraceMs: 0 }, sinceAttachMs: 1 }),
+    ).toBe("idle");
+  });
+
+  it("every real CLI profile has one", async () => {
+    const { PROFILES } = await import("../../server/agents/adapters/profiles.js");
+    expect(PROFILES.codex.startupGraceMs).toBeGreaterThanOrEqual(10_000);
+    expect(PROFILES["claude-code"].startupGraceMs).toBeGreaterThan(0);
+    expect(PROFILES.antigravity.startupGraceMs).toBeGreaterThan(0);
+  });
+});

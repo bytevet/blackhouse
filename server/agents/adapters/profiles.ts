@@ -61,6 +61,15 @@ export interface AdapterProfile {
    */
   minBusyAfterInjectMs: number;
   /**
+   * How long after the PTY attaches (≈ the container started) the agent is
+   * held busy. A CLI that is still booting can print nothing while it starts
+   * its MCP servers, so quiescence reads idle — and a prompt pasted then sits
+   * in the composer unsubmitted. Measured on a live daemon with Codex 0.174:
+   * a mention a few seconds after start was pasted but its Enter was taken as
+   * "queue", while the same mention once settled submitted normally.
+   */
+  startupGraceMs: number;
+  /**
    * Whether the sidecar has a session-log adapter for this CLI. Without one
    * nothing ever posts `turn_end`, so the watcher closes the run itself on
    * the idle edge.
@@ -84,6 +93,7 @@ const BASE = {
   // CLI — "quiet-time thresholds" is on the real-host checklist.)
   ptyQuietMs: 2500,
   minBusyAfterInjectMs: 3000,
+  startupGraceMs: 8000,
   structuredLog: false,
 } satisfies Omit<AdapterProfile, "id" | "label">;
 
@@ -96,6 +106,7 @@ export const PROFILES: Record<AdapterKey, AdapterProfile> = {
     id: "claude-code",
     label: "Claude Code",
     ptyQuietMs: 2000,
+    startupGraceMs: 6000,
     structuredLog: true,
   },
 
@@ -108,6 +119,7 @@ export const PROFILES: Record<AdapterKey, AdapterProfile> = {
     label: "Codex",
     postInterruptMs: 450,
     ptyQuietMs: 2500,
+    startupGraceMs: 12000,
     structuredLog: true,
   },
 
@@ -124,6 +136,8 @@ export const PROFILES: Record<AdapterKey, AdapterProfile> = {
     chunkDelayMs: 30,
     // No session-log adapter: quiescence is the whole idle signal.
     ptyQuietMs: 2500,
+    // Not measured (the installer host was unreachable); as cautious as Codex.
+    startupGraceMs: 12000,
   },
 
   // BYO CLIs: assume the least about the target. No bracketed paste (an app
@@ -137,6 +151,7 @@ export const PROFILES: Record<AdapterKey, AdapterProfile> = {
     chunkBytes: 512,
     chunkDelayMs: 30,
     ptyQuietMs: 3000,
+    startupGraceMs: 3000,
   },
 
   // `tests/fixtures/mock-agent.sh` and the unit tests. Timings collapsed so
@@ -151,6 +166,7 @@ export const PROFILES: Record<AdapterKey, AdapterProfile> = {
     chunkDelayMs: 1,
     ptyQuietMs: 50,
     minBusyAfterInjectMs: 20,
+    startupGraceMs: 0,
     // The mock TUI writes Claude-shaped records the real adapter maps.
     structuredLog: true,
   },

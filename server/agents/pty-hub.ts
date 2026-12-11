@@ -107,6 +107,8 @@ interface PtySession {
   /** Epoch ms the last injection finished writing, or 0. Feeds the activity
    *  watcher's busy floor (`minBusyAfterInjectMs`). */
   lastInjectAt: number;
+  /** When this attach was made — for a freshly started agent, ≈ container start. */
+  attachedAt: number;
   /** Peer keystrokes captured during an injection, flushed after it. */
   pendingPeerInput: Buffer[];
   pendingPeerBytes: number;
@@ -317,6 +319,7 @@ export class PtyHub {
       lastOutputAt: Date.now(),
       injecting: false,
       lastInjectAt: 0,
+      attachedAt: Date.now(),
       pendingPeerInput: [],
       pendingPeerBytes: 0,
     };
@@ -494,6 +497,12 @@ export class PtyHub {
   quietForMs(targetId: string, now = Date.now()): number {
     const last = this.lastOutputAt(targetId);
     return last === undefined ? Infinity : now - last;
+  }
+
+  /** Milliseconds since the hub attached to this agent. Infinity if not attached. */
+  msSinceAttach(targetId: string, now = Date.now()): number {
+    const at = this.sessions.get(targetId)?.attachedAt;
+    return at ? now - at : Infinity;
   }
 
   /** Milliseconds since the last injection finished. Infinity if none. */

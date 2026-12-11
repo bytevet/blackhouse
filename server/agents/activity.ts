@@ -37,9 +37,12 @@ export interface ActivityInputs {
   quietMs: number;
   /** ms since the last injection finished (Infinity if none). */
   sinceInjectMs: number;
+  /** ms since the PTY was attached (≈ container start). Infinity if unknown. */
+  sinceAttachMs?: number;
   /** The sidecar reported busy recently enough to trust. */
   sidecarBusyFresh: boolean;
-  profile: Pick<AdapterProfile, "ptyQuietMs" | "minBusyAfterInjectMs" | "structuredLog">;
+  profile: Pick<AdapterProfile, "ptyQuietMs" | "minBusyAfterInjectMs" | "structuredLog"> &
+    Partial<Pick<AdapterProfile, "startupGraceMs">>;
 }
 
 /**
@@ -50,6 +53,9 @@ export function decideActivity(i: ActivityInputs): Activity {
   // No stream, no evidence. `unknown` keeps queue mode from injecting blind.
   if (!i.attached) return "unknown";
   if (i.injecting) return "busy";
+  // Still booting: a CLI starting its MCP servers can be silent, and a prompt
+  // pasted into it then is never submitted.
+  if ((i.sinceAttachMs ?? Infinity) < (i.profile.startupGraceMs ?? 0)) return "busy";
   // The TUI may not have started repainting yet after the submit key.
   if (i.sinceInjectMs < i.profile.minBusyAfterInjectMs) return "busy";
   if (i.quietMs < i.profile.ptyQuietMs) return "busy";
@@ -103,7 +109,8 @@ export interface ActivityWatcherDeps {
   hub: Pick<
     PtyHub,
     "isAttached" | "isInjecting" | "quietForMs" | "msSinceInject" | "ensureAttached"
-  >;
+  > &
+    Partial<Pick<PtyHub, "msSinceAttach">>;
   /** Running agents with their current stored activity. */
   listAgents(): Promise<WatchedAgent[]>;
   /** Persist + broadcast. The only place activity is written. */
@@ -159,6 +166,7 @@ export function createActivityWatcher(deps: ActivityWatcherDeps) {
       injecting: deps.hub.isInjecting(agent.id),
       quietMs,
       sinceInjectMs: deps.hub.msSinceInject(agent.id, t),
+      sinceAttachMs: deps.hub.msSinceAttach?.(agent.id, t),
       sidecarBusyFresh: sidecarBusyFresh(agent.id, quietMs, t),
       profile: getProfile(agent.cli),
     });
