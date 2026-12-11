@@ -484,6 +484,15 @@ export async function startAgent(
   return updated;
 }
 
+/** Drop the PTY attach for an agent whose container is going away. */
+function detachPty(agentId: string) {
+  try {
+    getPtyHub().detach(agentId);
+  } catch {
+    // Hub not configured (tests, CLI tools): nothing attached to drop.
+  }
+}
+
 export async function stopAgent(agentId: string): Promise<AgentRow> {
   const [agent] = await db.select().from(schema.agents).where(eq(schema.agents.id, agentId));
   if (!agent) throw new Error("Agent not found");
@@ -499,6 +508,7 @@ export async function stopAgent(agentId: string): Promise<AgentRow> {
       });
   }
   invalidateContainerEndpointCache(agent.id);
+  detachPty(agent.id);
 
   const [updated] = await db
     .update(schema.agents)
@@ -519,6 +529,7 @@ export async function destroyAgent(agentId: string): Promise<void> {
       .catch(() => {});
   }
   invalidateContainerEndpointCache(agent.id);
+  detachPty(agent.id);
 
   await db
     .update(schema.agents)

@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { agents } from "../db/schema.js";
+import { getDockerClient } from "./docker.js";
+import { streamBus } from "./stream-bus.js";
 
 /**
  * The container behind a running agent, or null.
@@ -23,5 +25,39 @@ export async function resolveRunningContainer(
     return null;
   }
   if (!agent || !agent.containerId || agent.status !== "running") return null;
+
+  // The row can outlive its container — a daemon restart or a crash stops it
+  // without telling us. Attaching to an exited container still "works", so an
+  // injected prompt went nowhere while the run reported delivered. Ask the
+  // daemon, and correct the row when it disagrees.
+  try {
+    const docker = await getDockerClient();
+    const info = await docker.getContainer(agent.containerId).inspect();
+    if (!info.State?.Running) {
+      await markStopped(agent.id, agent.status);
+      return null;
+    }
+  } catch (err) {
+    if ((err as { statusCode?: number }).statusCode === 404) {
+      await markStopped(agent.id, agent.status);
+      return null;
+    }
+    // Daemon unreachable: keep the old behaviour rather than mark every agent down.
+  }
   return { containerId: agent.containerId };
+}
+
+async function markStopped(agentId: string, previous: string) {
+  await db
+    .update(agents)
+    .set({ status: "stopped", activity: "unknown", updatedAt: new Date() })
+    .where(eq(agents.id, agentId));
+  if (previous !== "stopped") {
+    streamBus.emit("workspace", {
+      type: "agent.status",
+      agentId,
+      status: "stopped",
+      activity: "unknown",
+    });
+  }
 }

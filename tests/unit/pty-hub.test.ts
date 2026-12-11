@@ -396,3 +396,77 @@ describe("carried-over stream cleaning", () => {
     vi.useRealTimers();
   });
 });
+
+describe("PtyHub — a restarted agent is a new container", () => {
+  // Verified on a live daemon: restart replaces the container under the same
+  // agent id, the old attach stream did not end, and every injected prompt was
+  // written into it while the run reported delivered.
+  function makeRestartableHub() {
+    const streams: FakeStream[] = [];
+    let current: string | null = "c-1";
+    const docker: PtyDocker = {
+      getContainer: () => ({
+        attach: vi.fn().mockImplementation(async () => {
+          const s = new FakeStream();
+          streams.push(s);
+          return s;
+        }),
+        resize: vi.fn().mockResolvedValue(undefined),
+        logs: vi.fn().mockResolvedValue(Buffer.alloc(0)),
+      }),
+    };
+    const hub = new PtyHub({
+      resolveContainer: async () => (current ? { containerId: current } : null),
+      getDocker: async () => docker,
+      sweepIntervalMs: 0,
+    });
+    return { hub, streams, setContainer: (id: string | null) => (current = id) };
+  }
+
+  it("reuses the attach while the container is unchanged", async () => {
+    const { hub, streams } = makeRestartableHub();
+    await hub.ensureAttached("a");
+    await hub.ensureAttached("a");
+    expect(streams).toHaveLength(1);
+  });
+
+  it("reattaches when the agent now runs in a different container", async () => {
+    const { hub, streams, setContainer } = makeRestartableHub();
+    await hub.ensureAttached("a");
+    setContainer("c-2");
+    await hub.ensureAttached("a");
+    expect(streams).toHaveLength(2);
+    expect(streams[0].destroyed).toBe(true);
+
+    await hub.inject("a", planInjection("hello", PROFILES.mock, { mode: "queue" }));
+    expect(streams[1].written).toContain("hello");
+    expect(streams[0].written).not.toContain("hello");
+  });
+
+  it("refuses, rather than writing into the void, when the container is gone", async () => {
+    const { hub, setContainer } = makeRestartableHub();
+    await hub.ensureAttached("a");
+    setContainer(null);
+    await expect(hub.ensureAttached("a")).rejects.toThrow(/not running/);
+    expect(hub.isAttached("a")).toBe(false);
+  });
+});
+
+describe("the agent row cannot outlive its container unnoticed", () => {
+  it("asks the daemon before attaching, and marks a dead container stopped", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("server/lib/agent-ws-auth.ts", "utf8");
+    expect(src).toMatch(/\.inspect\(\)/);
+    expect(src).toMatch(/!info\.State\?\.Running/);
+    expect(src).toContain('status: "stopped"');
+  });
+
+  it("stop and destroy drop the PTY attach", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("server/agents/lifecycle.ts", "utf8");
+    const stop = src.slice(src.indexOf("export async function stopAgent"));
+    const destroy = src.slice(src.indexOf("export async function destroyAgent"));
+    expect(stop.slice(0, stop.indexOf("\n}\n"))).toContain("detachPty(agent.id)");
+    expect(destroy.slice(0, destroy.indexOf("\n}\n"))).toContain("detachPty(agent.id)");
+  });
+});

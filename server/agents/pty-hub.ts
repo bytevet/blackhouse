@@ -233,8 +233,19 @@ export class PtyHub {
    */
   async ensureAttached(targetId: string): Promise<void> {
     const existing = this.sessions.get(targetId);
-    if (existing && !existing.stream.destroyed && !existing.errored) return;
-    if (existing) this.sessions.delete(targetId);
+    if (existing && !existing.stream.destroyed && !existing.errored) {
+      // A restart replaces the container under the same agent id, and the old
+      // attach stream does not reliably end when its container stops. Reusing
+      // it wrote every injected prompt into a dead stream while reporting
+      // success (verified on a live daemon). So re-resolve, and reattach when
+      // the agent is now a different container — or none.
+      const current = await this.opts.resolveContainer(targetId);
+      if (current?.containerId === existing.containerId) return;
+      this.detach(targetId);
+      if (!current) throw new Error("Agent container is not running");
+    } else if (existing) {
+      this.sessions.delete(targetId);
+    }
 
     const inFlight = this.attaching.get(targetId);
     if (inFlight) {
